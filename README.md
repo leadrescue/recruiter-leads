@@ -61,12 +61,46 @@ original worksheet (name and identity) plus contact details. The later sections 
 - **The form** is rate limited and has a honeypot field. It tells applicants not to enter SSNs or ID numbers.
 - Private pages are sent with `Cache-Control: no-store`.
 
+## Deploying
+
+The app keeps its data in a SQLite file, so it needs a host with a **persistent disk** and **one running instance**.
+Serverless platforms such as Vercel, Netlify or Cloudflare Workers will lose the data, so do not use them. Any host that
+runs a Docker container with a volume works (Fly.io, Railway, a VPS, and so on).
+
+The included `Dockerfile` builds a small image that runs as a non-root user and listens on port 3000.
+
+```bash
+docker build -t recruiter-leads .
+docker run -d --name recruiter-leads -p 3000:3000 \
+  -v recruiter-leads-data:/data \
+  -e APP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+  -e BOOTSTRAP_ADMIN_EMAIL=you@example.com \
+  -e BOOTSTRAP_ADMIN_PASSWORD='a long unique password' \
+  recruiter-leads
+```
+
+The line above makes a new key each time you run it, which is fine for a first try but means you must **save the key**:
+use the same value on every start, or the stored applications cannot be decrypted.
+
+On your real host, set these as secrets in its settings instead of typing them on a command line:
+
+| Setting | Purpose |
+| --- | --- |
+| `APP_ENCRYPTION_KEY` | 64 hex characters. Required. Back it up somewhere other than the server. |
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | Creates the first admin on first start, only while there are no accounts. **Remove them after the first start.** `BOOTSTRAP_ADMIN_NAME` is optional. |
+| `DATABASE_PATH` | Already `/data/app.db` in the image. Mount your volume at `/data`. |
+
+Then:
+
+- Put it behind **HTTPS** (most hosts do this for you). In production the app sends HSTS and `Secure` cookies.
+- Point the host's health check at `/api/health`. It returns 200 when the database opens, and 503 if the key is missing.
+- Run **exactly one** instance. Running two would split the data and the rate limits.
+- Back up the volume (`/data/app.db`) regularly and keep the encryption key separately.
+- If the host puts a proxy in front, make sure it sets `X-Forwarded-For` itself. Rate limiting uses that header.
+
 ## Before using it with real applicants
 
-- Serve it over **HTTPS only**. The session cookie is `Secure` in production.
 - Decide who owns the data, how long you keep it, and how an applicant can ask for deletion. Add a privacy notice and consent.
-- Run behind one instance. SQLite and the in-memory rate limiter are not shared across servers.
-- Back up `data/app.db` and the encryption key separately.
 - There is no password reset, no way to deactivate or delete an account, and no audit log yet.
 - If you are not an official Army channel, rename "Application worksheet" in `src/app/apply/[slug]/page.tsx` so applicants are
   not misled about who is collecting their information.

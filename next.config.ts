@@ -1,9 +1,14 @@
 import type { NextConfig } from "next";
 
+const ONE_YEAR_SECONDS = 31536000;
+
 const baseHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "Referrer-Policy", value: "no-referrer" },
+  ...(process.env.NODE_ENV === "production"
+    ? [{ key: "Strict-Transport-Security", value: `max-age=${ONE_YEAR_SECONDS}; includeSubDomains` }]
+    : []),
 ];
 
 const privateHeaders = [
@@ -12,6 +17,8 @@ const privateHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  output: "standalone",
+  poweredByHeader: false,
   async headers() {
     return [
       { source: "/:path*", headers: baseHeaders },
