@@ -89,8 +89,10 @@ function FieldInputBase({ field, initial, error, hidden }: Props) {
       control = <textarea {...common} rows={3} maxLength={2000} />;
       break;
     case "select":
+      // React does not re-apply a dropdown's default value after it has mounted, so after the server answers (and the form
+      // resets) it would come back blank. Keying it on the value rebuilds it with the restored default.
       control = (
-        <select {...common}>
+        <select key={initial} {...common}>
           <option value="">Choose</option>
           {field.options?.map((option) => (
             <option key={option} value={option}>
