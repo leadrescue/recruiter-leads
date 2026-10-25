@@ -116,6 +116,22 @@ Then:
   do), every visitor would look like the proxy, so set `TRUSTED_PROXY_HOPS` to the number of proxies (usually `1`). The
   app then trusts only the entry the nearest proxy added, counted from the right.
 
+### Deploying on Railway
+
+`railway.json` already tells Railway to build the `Dockerfile`, health check `/api/health` and run one instance. Railway
+needs these settings on the service, plus a **volume mounted at `/data`**:
+
+| Setting | Value on Railway |
+| --- | --- |
+| `APP_ENCRYPTION_KEY` | 64 hex characters (`openssl rand -hex 32`). Back it up outside Railway. |
+| `TRUSTED_PROXY_HOPS` | **`2`**. Railway's edge replaces `X-Forwarded-For` and adds your visitor's address followed by one of its own proxy addresses, so the visitor is the second entry from the right. A value of `1` would key every visitor to Railway's proxy. |
+| `PUBLIC_ORIGIN` | Your public address, e.g. `https://your-app.up.railway.app` |
+| `RAILWAY_RUN_UID` | `0`. Railway mounts volumes owned by root, and the app needs to write to `/data`. |
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | First admin. **Delete both after you have signed in once.** |
+
+Railway rejects a Dockerfile `VOLUME` instruction, so the image does not declare one. Mount a volume yourself (`docker run -v`
+or a Railway volume) or the database will not survive a restart.
+
 ## Before using it with real applicants
 
 - The form collects **medical, mental health (including self-harm and suicide history), drug use, criminal and
