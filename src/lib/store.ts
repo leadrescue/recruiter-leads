@@ -14,6 +14,7 @@ import {
   type LeadAnswers,
   type LeadStatus,
   type Recruiter,
+  type RecruiterSummary,
   type Role,
 } from "@/lib/types";
 
@@ -132,9 +133,15 @@ export function createStore(db: DatabaseSync, key: Buffer) {
     return row ? toRecruiter(row) : undefined;
   }
 
-  function listRecruiters(): Recruiter[] {
-    const rows = db.prepare("SELECT * FROM recruiters ORDER BY created_at").all() as Row[];
-    return rows.map(toRecruiter);
+  function listRecruiterSummaries(): RecruiterSummary[] {
+    const rows = db
+      .prepare(
+        `SELECT r.*, COUNT(l.id) AS lead_count
+         FROM recruiters r LEFT JOIN leads l ON l.recruiter_id = r.id
+         GROUP BY r.id ORDER BY r.created_at, r.rowid`,
+      )
+      .all() as Row[];
+    return rows.map((row) => ({ ...toRecruiter(row), leadCount: Number(row.lead_count) }));
   }
 
   async function authenticate(email: string, password: string): Promise<Recruiter | undefined> {
@@ -241,7 +248,7 @@ export function createStore(db: DatabaseSync, key: Buffer) {
   return {
     createRecruiter,
     getRecruiterBySlug,
-    listRecruiters,
+    listRecruiterSummaries,
     authenticate,
     createSession,
     getSessionRecruiter,

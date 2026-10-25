@@ -23,3 +23,5 @@ export type Recruiter = {
   readonly role: Role;
   readonly createdAt: string;
 };
+
+export type RecruiterSummary = Recruiter & { readonly leadCount: number };

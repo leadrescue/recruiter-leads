@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { getStore } from "@/lib/db";
 import { SESSION_TTL_MS } from "@/lib/store";
@@ -33,5 +33,11 @@ export const getCurrentRecruiter = cache(async (): Promise<Recruiter | undefined
 export async function requireRecruiter(): Promise<Recruiter> {
   const recruiter = await getCurrentRecruiter();
   if (!recruiter) redirect("/login");
+  return recruiter;
+}
+
+export async function requireAdmin(): Promise<Recruiter> {
+  const recruiter = await requireRecruiter();
+  if (recruiter.role !== "admin") notFound();
   return recruiter;
 }

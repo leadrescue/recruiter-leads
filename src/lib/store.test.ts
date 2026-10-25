@@ -158,6 +158,33 @@ describe("leads", () => {
   });
 });
 
+describe("listRecruiterSummaries", () => {
+  test("lists every recruiter with their lead count", async () => {
+    const { a, b } = await twoRecruiters();
+    store.insertLead(a.id, answers);
+    store.insertLead(a.id, answers);
+    const summaries = store.listRecruiterSummaries();
+    expect(summaries.map((s) => [s.slug, s.leadCount])).toEqual([
+      ["alice", 2],
+      ["bob", 0],
+    ]);
+    expect(summaries.find((s) => s.id === b.id)?.leadCount).toBe(0);
+  });
+
+  test("never exposes password hashes or lead contents", async () => {
+    const { a } = await twoRecruiters();
+    store.insertLead(a.id, answers);
+    const raw = JSON.stringify(store.listRecruiterSummaries());
+    expect(raw).not.toContain("scrypt");
+    expect(raw).not.toContain("Alequin");
+    expect(raw).not.toContain("george@example.com");
+  });
+
+  test("is empty when there are no recruiters", () => {
+    expect(store.listRecruiterSummaries()).toEqual([]);
+  });
+});
+
 describe("sessions", () => {
   test("a session token resolves to its recruiter", async () => {
     const { a } = await twoRecruiters();

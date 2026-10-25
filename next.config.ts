@@ -16,6 +16,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/:path*", headers: baseHeaders },
       { source: "/dashboard/:path*", headers: privateHeaders },
+      { source: "/admin/:path*", headers: privateHeaders },
       { source: "/login", headers: privateHeaders },
       { source: "/apply/:path*", headers: privateHeaders },
     ];

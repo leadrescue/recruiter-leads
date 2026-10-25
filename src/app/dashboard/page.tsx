@@ -20,11 +20,18 @@ export default async function DashboardPage() {
           <h1>Your leads</h1>
           <p className="muted">Signed in as {recruiter.name}</p>
         </div>
-        <form action={logout}>
-          <button type="submit" className="button secondary">
-            Sign out
-          </button>
-        </form>
+        <div className="bar">
+          {recruiter.role === "admin" ? (
+            <Link className="button secondary" href="/admin">
+              Admin
+            </Link>
+          ) : null}
+          <form action={logout}>
+            <button type="submit" className="button secondary">
+              Sign out
+            </button>
+          </form>
+        </div>
       </header>
 
       <section className="card stack">
