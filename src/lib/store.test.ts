@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { DatabaseSync } from "node:sqlite";
-import { loadKey } from "@/lib/crypto";
+import { encrypt, loadKey } from "@/lib/crypto";
 import { createStore, openDatabase, type Store } from "@/lib/store";
 
 const key = loadKey("c".repeat(64));
@@ -155,6 +155,69 @@ describe("leads", () => {
     expect(store.deleteLead(lead.id, b.id)).toBe(false);
     expect(store.deleteLead(lead.id, a.id)).toBe(true);
     expect(store.listLeads(a.id)).toHaveLength(0);
+  });
+});
+
+describe("unreadable leads", () => {
+  const damage = (id: string, column: string, value: string) =>
+    db.prepare(`UPDATE leads SET ${column} = ? WHERE id = ?`).run(value, id);
+
+  test("one damaged lead does not hide the others", async () => {
+    const { a } = await twoRecruiters();
+    const first = store.insertLead(a.id, { ...answers, firstName: "First" }, "2026-01-01T00:00:00.000Z");
+    const bad = store.insertLead(a.id, { ...answers, firstName: "Bad" }, "2026-02-01T00:00:00.000Z");
+    const last = store.insertLead(a.id, { ...answers, firstName: "Last" }, "2026-03-01T00:00:00.000Z");
+    damage(bad.id, "payload_enc", "v1:AAAA");
+    expect(store.listLeads(a.id).map((l) => l.id)).toEqual([last.id, first.id]);
+  });
+
+  test("a payload that decrypts but is not JSON is skipped too", async () => {
+    const { a } = await twoRecruiters();
+    const good = store.insertLead(a.id, answers);
+    const bad = store.insertLead(a.id, answers);
+    damage(bad.id, "payload_enc", encrypt("this is not JSON {", key));
+    expect(store.listLeads(a.id).map((l) => l.id)).toEqual([good.id]);
+  });
+
+  test("a damaged note does not hide the lead list either", async () => {
+    const { a } = await twoRecruiters();
+    const good = store.insertLead(a.id, answers);
+    const bad = store.insertLead(a.id, answers);
+    damage(bad.id, "notes_enc", "v1:AAAA");
+    expect(store.listLeads(a.id).map((l) => l.id)).toEqual([good.id]);
+  });
+
+  test("the report says which leads could not be read", async () => {
+    const { a } = await twoRecruiters();
+    const good = store.insertLead(a.id, answers, "2026-01-01T00:00:00.000Z");
+    const bad = store.insertLead(a.id, answers, "2026-02-01T00:00:00.000Z");
+    damage(bad.id, "payload_enc", "v1:AAAA");
+    const report = store.listLeadReport(a.id);
+    expect(report.leads.map((l) => l.id)).toEqual([good.id]);
+    expect(report.unreadable).toEqual([{ id: bad.id, createdAt: "2026-02-01T00:00:00.000Z" }]);
+  });
+
+  test("the report is clean when every lead is readable", async () => {
+    const { a } = await twoRecruiters();
+    store.insertLead(a.id, answers);
+    expect(store.listLeadReport(a.id).unreadable).toEqual([]);
+  });
+
+  test("a damaged lead never leaks into another recruiter's report", async () => {
+    const { a, b } = await twoRecruiters();
+    const bad = store.insertLead(a.id, answers);
+    damage(bad.id, "payload_enc", "v1:AAAA");
+    expect(store.listLeadReport(b.id).unreadable).toEqual([]);
+  });
+});
+
+describe("leadExists", () => {
+  test("is true only for the owner's own lead", async () => {
+    const { a, b } = await twoRecruiters();
+    const lead = store.insertLead(a.id, answers);
+    expect(store.leadExists(lead.id, a.id)).toBe(true);
+    expect(store.leadExists(lead.id, b.id)).toBe(false);
+    expect(store.leadExists("00000000-0000-0000-0000-000000000000", a.id)).toBe(false);
   });
 });
 

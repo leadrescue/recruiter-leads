@@ -13,6 +13,13 @@ export type LeadView = {
 
 export type Lead = LeadView & { readonly recruiterId: string };
 
+export type UnreadableLead = { readonly id: string; readonly createdAt: string };
+
+export type LeadReport = {
+  readonly leads: readonly Lead[];
+  readonly unreadable: readonly UnreadableLead[];
+};
+
 export type Role = "admin" | "recruiter";
 
 export type Recruiter = {

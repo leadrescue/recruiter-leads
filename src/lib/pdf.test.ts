@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { PDFDocument } from "pdf-lib";
+import { FIELDS } from "@/lib/form-schema";
 import { renderLeadPdf, renderLeadsPdf } from "@/lib/pdf";
 
 const lead = {
@@ -31,6 +32,38 @@ describe("renderLeadPdf", () => {
   test("handles very long values across pages", async () => {
     const long = { ...lead, notes: "word ".repeat(5000) };
     await expect(renderLeadPdf(long, "Alice")).resolves.toBeInstanceOf(Uint8Array);
+  });
+});
+
+function fullLead(yesAnswer = "N") {
+  const answers: Record<string, string> = {};
+  for (const field of FIELDS) {
+    if (field.type === "yesno") answers[field.key] = yesAnswer;
+    else if (field.type === "ack") answers[field.key] = "Y";
+    else if (field.type === "date") answers[field.key] = "1999-03-14";
+    else if (field.type === "select" || field.type === "radio") answers[field.key] = field.options?.[0] ?? "";
+    else if (field.type === "multi") answers[field.key] = (field.options ?? []).slice(0, 2).join(",");
+    else if (field.type === "number") answers[field.key] = "2";
+    else if (field.type === "email") answers[field.key] = "full@example.com";
+    else if (field.type === "tel") answers[field.key] = "305-555-0100";
+    else answers[field.key] = "Sample answer text";
+  }
+  return { ...lead, answers };
+}
+
+describe("renderLeadPdf with the full questionnaire", () => {
+  test("renders every answered question across many pages", async () => {
+    const bytes = await renderLeadPdf(fullLead("Y"), "Alice");
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBeGreaterThan(15);
+    expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe("%PDF-");
+  });
+
+  test("leaves unanswered questions out so a short application stays short", async () => {
+    const short = await PDFDocument.load(await renderLeadPdf(lead, "Alice"));
+    const full = await PDFDocument.load(await renderLeadPdf(fullLead(), "Alice"));
+    expect(short.getPageCount()).toBe(1);
+    expect(full.getPageCount()).toBeGreaterThan(short.getPageCount());
   });
 });
 

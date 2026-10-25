@@ -46,9 +46,20 @@ Open `http://localhost:3000/apply/jane-smith` for the applicant form and `http:/
 
 ## Changing the form
 
-The form is defined in one place: `FIELDS` in `src/lib/form-schema.ts`. Add, remove or reorder fields there. The
-form, the server-side validation, the dashboard and the PDFs all follow it. Currently it covers sections 1-3 of the
-original worksheet (name and identity) plus contact details. The later sections are not included yet.
+The form covers the complete enlistment questionnaire: 17 steps, about 860 fields, of which about 295 are Yes/No
+screening questions. It is defined as data in `src/lib/form-content/` (one file per group of sections, tied together in
+`index.ts`). The step-by-step form, the server-side validation, the recruiter's lead page and the PDFs all follow it,
+so editing the definition is enough.
+
+- **Conditional questions.** A field can appear only when an earlier answer says so (for example the sex-specific
+  medical questions, follow-up details after a "Yes", or the spouse step). Hidden answers are never required and are
+  never stored.
+- **Keys are permanent.** Every question has a key that is stored with each submission. Fix wording freely, but add new
+  questions at the end of a list and never reorder or rename keys, or older applications will no longer line up.
+- **ID numbers are not collected online.** The Social Security number, driver's license, passport number, Selective
+  Service number and spouse or relatives' document numbers are left out on purpose; applicants bring those documents to
+  their appointment. A test fails if anyone adds a question like that.
+- Applicants' answers stay in their browser until the final submit, so no half-finished drafts are stored.
 
 ## Security notes
 
@@ -89,16 +100,30 @@ On your real host, set these as secrets in its settings instead of typing them o
 | `APP_ENCRYPTION_KEY` | 64 hex characters. Required. Back it up somewhere other than the server. |
 | `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | Creates the first admin on first start, only while there are no accounts. **Remove them after the first start.** `BOOTSTRAP_ADMIN_NAME` is optional. |
 | `DATABASE_PATH` | Already `/data/app.db` in the image. Mount your volume at `/data`. |
+| `PUBLIC_ORIGIN` | Optional. Your public address, e.g. `https://apply.example.com`. Used for the application link on the dashboard. Without it the link follows the address the recruiter's browser is on. |
+| `TRUSTED_PROXY_HOPS` | Optional. Number of reverse proxies in front of the app. Default `0`. See below. |
 
 Then:
 
-- Put it behind **HTTPS** (most hosts do this for you). In production the app sends HSTS and `Secure` cookies.
+- Put it behind **HTTPS** (most hosts do this for you). In production the app sends HSTS, and the session cookie is
+  marked `Secure` whenever the request arrived over HTTPS (it follows `X-Forwarded-Proto`), so sign-in also works if you
+  test over plain HTTP.
 - Point the host's health check at `/api/health`. It returns 200 when the database opens, and 503 if the key is missing.
 - Run **exactly one** instance. Running two would split the data and the rate limits.
 - Back up the volume (`/data/app.db`) regularly and keep the encryption key separately.
-- If the host puts a proxy in front, make sure it sets `X-Forwarded-For` itself. Rate limiting uses that header.
+- **Rate limiting and proxies.** Rate limits are keyed on the address that actually connected to the app. A client can
+  send any `X-Forwarded-For` it likes, so that header is ignored by default. If a reverse proxy sits in front (most hosts
+  do), every visitor would look like the proxy, so set `TRUSTED_PROXY_HOPS` to the number of proxies (usually `1`). The
+  app then trusts only the entry the nearest proxy added, counted from the right.
 
 ## Before using it with real applicants
+
+- The form collects **medical, mental health (including self-harm and suicide history), drug use, criminal and
+  financial history**. Treat every lead as highly sensitive: limit who gets recruiter accounts, and set a retention and
+  deletion policy before launch.
+- The first step contains a Fair Credit Reporting authorization and a penalties acknowledgment, copied from the source
+  questionnaire. Have a lawyer confirm that wording is appropriate for your organization before collecting real consent.
+- The medical step shows the 988 Suicide & Crisis Lifeline next to the self-harm questions. Keep that.
 
 - Decide who owns the data, how long you keep it, and how an applicant can ask for deletion. Add a privacy notice and consent.
 - There is no password reset, no way to deactivate or delete an account, and no audit log yet.

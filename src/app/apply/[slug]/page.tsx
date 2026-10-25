@@ -9,11 +9,13 @@ export default async function ApplyPage({ params }: { params: Promise<{ slug: st
 
   return (
     <main className="container narrow">
-      <h1>Application worksheet</h1>
-      <p className="muted">
-        Your answers are sent to {recruiter.name} so they can follow up with you. Give truthful answers. Do not enter your
-        Social Security number or other ID numbers on this form.
-      </p>
+      <header>
+        <h1>Enlistment application</h1>
+        <p className="muted">
+          Your answers are sent to {recruiter.name}. This form does not ask for your Social Security number or driver&apos;s
+          license number. Please do not type them anywhere.
+        </p>
+      </header>
       <ApplicationForm slug={recruiter.slug} />
     </main>
   );

@@ -1,16 +1,14 @@
 import Link from "next/link";
-import { headers } from "next/headers";
 import { getStore } from "@/lib/db";
 import { formatTimestamp, statusLabel } from "@/lib/format";
+import { configuredOrigin } from "@/lib/origin";
 import { requireRecruiter } from "@/lib/session";
 import { logout } from "../login/actions";
+import { ApplyLink } from "./apply-link";
 
 export default async function DashboardPage() {
   const recruiter = await requireRecruiter();
-  const leads = getStore().listLeads(recruiter.id);
-  const h = await headers();
-  const proto = h.get("x-forwarded-proto") ?? "http";
-  const applyLink = `${proto}://${h.get("host") ?? "localhost:3000"}/apply/${recruiter.slug}`;
+  const { leads, unreadable } = getStore().listLeadReport(recruiter.id);
   const waiting = leads.filter((lead) => lead.status === "new").length;
 
   return (
@@ -37,8 +35,16 @@ export default async function DashboardPage() {
       <section className="card stack">
         <h2>Your application link</h2>
         <p className="muted">Send this link to people you recruit. Their answers appear below.</p>
-        <input readOnly value={applyLink} aria-label="Your application link" />
+        <ApplyLink slug={recruiter.slug} origin={configuredOrigin(process.env.PUBLIC_ORIGIN)} />
       </section>
+
+      {unreadable.length > 0 ? (
+        <p role="alert" className="card error">
+          {unreadable.length} {unreadable.length === 1 ? "application" : "applications"} could not be read and{" "}
+          {unreadable.length === 1 ? "is" : "are"} not shown. Please tell your administrator. Reference:{" "}
+          {unreadable.map((lead) => lead.id).join(", ")}
+        </p>
+      ) : null}
 
       <section className="stack">
         <div className="bar">

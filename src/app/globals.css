@@ -241,3 +241,115 @@ th {
   height: 1px;
   overflow: hidden;
 }
+
+.progress progress {
+  width: 100%;
+  height: 0.5rem;
+  accent-color: var(--accent);
+}
+
+h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+section[hidden],
+fieldset[hidden],
+.field[hidden],
+.card[hidden] {
+  display: none;
+}
+
+fieldset.choice-field {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset.choice-field legend {
+  padding: 0;
+  margin-bottom: 0.3rem;
+  font-weight: 500;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  font-weight: 400;
+}
+
+.choice input {
+  width: auto;
+  margin-top: 0.3rem;
+}
+
+.yesno {
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.yesno:last-child {
+  border-bottom: none;
+}
+
+.badge-yes {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.qa {
+  display: flex;
+  gap: 0.75rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.qa:last-child {
+  border-bottom: none;
+}
+
+.qa .badge {
+  flex: none;
+  align-self: flex-start;
+}
+
+details.card > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+details.card[open] > summary {
+  margin-bottom: 0.75rem;
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: minmax(10rem, 18rem) 1fr;
+  gap: 0.75rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 36rem) {
+  .kv {
+    grid-template-columns: 1fr;
+    gap: 0.1rem;
+  }
+}
+
+.group-title {
+  margin: 1rem 0 0.25rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

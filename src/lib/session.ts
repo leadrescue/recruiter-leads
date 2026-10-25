@@ -1,6 +1,7 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
+import { isSecureRequest } from "@/lib/cookie-security";
 import { getStore } from "@/lib/db";
 import { SESSION_TTL_MS } from "@/lib/store";
 import type { Recruiter } from "@/lib/types";
@@ -9,10 +10,11 @@ export const SESSION_COOKIE = "rl_session";
 
 export async function startSession(recruiterId: string): Promise<void> {
   const token = getStore().createSession(recruiterId);
+  const secure = isSecureRequest((await headers()).get("x-forwarded-proto"));
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure,
     path: "/",
     maxAge: SESSION_TTL_MS / 1000,
   });

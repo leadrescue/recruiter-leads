@@ -1,16 +1,23 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
-import { FIELDS } from "@/lib/form-schema";
+import { SECTIONS, displayValue } from "@/lib/form-schema";
+import type { FieldDef } from "@/lib/form-types";
 import { formatTimestamp } from "@/lib/format";
 import type { LeadView } from "@/lib/types";
 
 const PAGE_WIDTH = 612;
 const PAGE_HEIGHT = 792;
 const MARGIN = 54;
-const BODY_SIZE = 10.5;
-const LINE_HEIGHT = 15;
+const BODY_SIZE = 10;
+const LINE_HEIGHT = 14;
 const LABEL_WIDTH = 150;
+const ANSWER_WIDTH = 50;
+const LONG_LABEL = 46;
 const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
 const FOOTER_Y = 30;
+
+const INK = rgb(0.1, 0.1, 0.1);
+const MUTED = rgb(0.4, 0.4, 0.4);
+const FLAG = rgb(0.7, 0.1, 0.1);
 
 function printable(text: string): string {
   let out = "";
@@ -69,10 +76,25 @@ export async function renderLeadPdf(lead: LeadView, recruiterName: string): Prom
   };
 
   const heading = (text: string, size: number) => {
-    ensureSpace(size + 14);
+    ensureSpace(size + 14 + LINE_HEIGHT * 2);
     y -= size;
-    page.drawText(printable(text), { x: MARGIN, y, size, font: bold, color: rgb(0.1, 0.1, 0.1) });
+    page.drawText(printable(text), { x: MARGIN, y, size, font: bold, color: INK });
     y -= 10;
+  };
+
+  const subheading = (text: string) => {
+    ensureSpace(LINE_HEIGHT * 3);
+    y -= LINE_HEIGHT + 4;
+    page.drawText(printable(text), { x: MARGIN, y, size: BODY_SIZE, font: bold, color: MUTED });
+    y -= 2;
+  };
+
+  const drawLines = (lines: readonly string[], x: number, lineFont: PDFFont, color = INK) => {
+    for (const line of lines) {
+      ensureSpace(LINE_HEIGHT);
+      y -= LINE_HEIGHT;
+      page.drawText(line, { x, y, size: BODY_SIZE, font: lineFont, color });
+    }
   };
 
   const row = (label: string, value: string) => {
@@ -82,39 +104,64 @@ export async function renderLeadPdf(lead: LeadView, recruiterName: string): Prom
     for (let i = 0; i < count; i++) {
       ensureSpace(LINE_HEIGHT);
       y -= LINE_HEIGHT;
-      if (labelLines[i]) {
-        page.drawText(labelLines[i], { x: MARGIN, y, size: BODY_SIZE, font: bold });
-      }
-      if (valueLines[i]) {
-        page.drawText(valueLines[i], { x: MARGIN + LABEL_WIDTH, y, size: BODY_SIZE, font });
-      }
+      if (labelLines[i]) page.drawText(labelLines[i], { x: MARGIN, y, size: BODY_SIZE, font: bold, color: INK });
+      if (valueLines[i]) page.drawText(valueLines[i], { x: MARGIN + LABEL_WIDTH, y, size: BODY_SIZE, font, color: INK });
     }
     y -= 3;
   };
 
-  heading("Application response", 20);
+  // Yes/No and agreement answers: the answer first, then the full question beside it.
+  const statement = (answer: string, label: string) => {
+    const lines = wrap(label, font, BODY_SIZE, CONTENT_WIDTH - ANSWER_WIDTH);
+    lines.forEach((line, i) => {
+      ensureSpace(LINE_HEIGHT);
+      y -= LINE_HEIGHT;
+      if (i === 0) {
+        page.drawText(answer.toUpperCase(), { x: MARGIN, y, size: BODY_SIZE, font: bold, color: answer === "Yes" ? FLAG : INK });
+      }
+      page.drawText(line, { x: MARGIN + ANSWER_WIDTH, y, size: BODY_SIZE, font, color: INK });
+    });
+    y -= 3;
+  };
+
+  // Free-text answers whose question is too long for the label column.
+  const longRow = (label: string, value: string) => {
+    drawLines(wrap(label, bold, BODY_SIZE, CONTENT_WIDTH), MARGIN, bold);
+    drawLines(wrap(value, font, BODY_SIZE, CONTENT_WIDTH - 14), MARGIN + 14, font);
+    y -= 3;
+  };
+
+  const entry = (field: FieldDef, value: string) => {
+    const shown = displayValue(field, value);
+    if (field.type === "yesno" || field.type === "ack") statement(shown, field.label);
+    else if (field.label.length > LONG_LABEL) longRow(field.label, shown);
+    else row(field.label, shown);
+  };
+
+  heading("Enlistment application", 20);
   row("Reference", lead.id);
   row("Recruiter", recruiterName);
   row("Submitted", formatTimestamp(lead.createdAt));
   row("Status", lead.status);
+  drawLines(["Questions the applicant did not answer or that did not apply are left out."], MARGIN, font, MUTED);
 
-  const sections = [...new Set(FIELDS.map((f) => f.section))];
-  for (const section of sections) {
+  for (const section of SECTIONS) {
+    const answered = section.fields.filter((field) => (lead.answers[field.key] ?? "") !== "");
+    if (answered.length === 0) continue;
     y -= 10;
-    heading(section, 13);
-    for (const field of FIELDS.filter((f) => f.section === section)) {
-      row(field.label, lead.answers[field.key] ?? "");
+    heading(section.title, 13);
+    let lastGroup: string | undefined;
+    for (const field of answered) {
+      if (field.group && field.group !== lastGroup) subheading(field.group);
+      lastGroup = field.group;
+      entry(field, lead.answers[field.key]);
     }
   }
 
   if (lead.notes.trim() !== "") {
     y -= 10;
     heading("Recruiter notes", 13);
-    for (const line of wrap(lead.notes, font, BODY_SIZE, CONTENT_WIDTH)) {
-      ensureSpace(LINE_HEIGHT);
-      y -= LINE_HEIGHT;
-      page.drawText(line, { x: MARGIN, y, size: BODY_SIZE, font });
-    }
+    drawLines(wrap(lead.notes, font, BODY_SIZE, CONTENT_WIDTH), MARGIN, font);
   }
 
   const pages = doc.getPages();
@@ -124,7 +171,7 @@ export async function renderLeadPdf(lead: LeadView, recruiterName: string): Prom
       y: FOOTER_Y,
       size: 8,
       font,
-      color: rgb(0.4, 0.4, 0.4),
+      color: MUTED,
     });
   });
 

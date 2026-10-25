@@ -12,10 +12,12 @@ import {
   STATUSES,
   type Lead,
   type LeadAnswers,
+  type LeadReport,
   type LeadStatus,
   type Recruiter,
   type RecruiterSummary,
   type Role,
+  type UnreadableLead,
 } from "@/lib/types";
 
 const SCHEMA = `
@@ -200,11 +202,29 @@ export function createStore(db: DatabaseSync, key: Buffer) {
     return lead;
   }
 
-  function listLeads(recruiterId: string): Lead[] {
+  // One damaged row (a bad key, a truncated payload) must not take the whole list down: it is reported, the rest still load.
+  function listLeadReport(recruiterId: string): LeadReport {
     const rows = db
       .prepare("SELECT * FROM leads WHERE recruiter_id = ? ORDER BY created_at DESC")
       .all(recruiterId) as Row[];
-    return rows.map(toLead);
+    const leads: Lead[] = [];
+    const unreadable: UnreadableLead[] = [];
+    for (const row of rows) {
+      try {
+        leads.push(toLead(row));
+      } catch {
+        unreadable.push({ id: String(row.id), createdAt: String(row.created_at) });
+      }
+    }
+    return { leads, unreadable };
+  }
+
+  function listLeads(recruiterId: string): readonly Lead[] {
+    return listLeadReport(recruiterId).leads;
+  }
+
+  function leadExists(id: string, recruiterId: string): boolean {
+    return db.prepare("SELECT 1 AS found FROM leads WHERE id = ? AND recruiter_id = ?").get(id, recruiterId) !== undefined;
   }
 
   function getLead(id: string, recruiterId: string, options: { admin?: boolean } = {}): Lead | undefined {
@@ -255,6 +275,8 @@ export function createStore(db: DatabaseSync, key: Buffer) {
     deleteSession,
     insertLead,
     listLeads,
+    listLeadReport,
+    leadExists,
     getLead,
     updateLead,
     deleteLead,
