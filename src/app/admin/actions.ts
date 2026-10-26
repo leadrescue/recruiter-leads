@@ -1,7 +1,7 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { generateTemporaryPassword } from "@/lib/crypto";
 import { getStore } from "@/lib/db";
 import { requireAdmin } from "@/lib/session";
 import { slugify } from "@/lib/slug";
@@ -16,6 +16,15 @@ export type CreateState = {
     readonly slug: string;
     readonly role: Role;
     readonly temporaryPassword?: string;
+  };
+};
+
+export type ResetState = {
+  readonly error?: string;
+  readonly reset?: {
+    readonly name: string;
+    readonly email: string;
+    readonly temporaryPassword: string;
   };
 };
 
@@ -36,7 +45,7 @@ export async function createRecruiter(_prev: CreateState, formData: FormData): P
 
   if (!slug) return { error: "Enter a link name using letters or digits.", values };
 
-  const temporaryPassword = chosenPassword === "" ? randomBytes(12).toString("base64url") : undefined;
+  const temporaryPassword = chosenPassword === "" ? generateTemporaryPassword() : undefined;
   try {
     await getStore().createRecruiter({
       name,
@@ -55,4 +64,28 @@ export async function createRecruiter(_prev: CreateState, formData: FormData): P
 
   revalidatePath("/admin");
   return { created: { name, email, slug, role, temporaryPassword } };
+}
+
+// Gives a recruiter a new temporary password and signs them out everywhere. An admin cannot reset their own password here:
+// that would sign them out before they could read the new one.
+export async function resetRecruiterPassword(recruiterId: string): Promise<ResetState> {
+  const admin = await requireAdmin();
+  if (recruiterId === admin.id) {
+    return { error: "You cannot reset your own password here. Ask another admin to do it." };
+  }
+
+  const store = getStore();
+  const target = store.listRecruiterSummaries().find((recruiter) => recruiter.id === recruiterId);
+  if (!target) return { error: "That account no longer exists." };
+
+  const temporaryPassword = generateTemporaryPassword();
+  try {
+    if (!(await store.resetPassword(target.id, temporaryPassword))) return { error: "That account no longer exists." };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not reset the password." };
+  }
+
+  console.log(`Password reset for "${target.slug}" by admin "${admin.slug}"`);
+  revalidatePath("/admin");
+  return { reset: { name: target.name, email: target.email, temporaryPassword } };
 }

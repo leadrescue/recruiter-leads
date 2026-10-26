@@ -158,6 +158,45 @@ describe("leads", () => {
   });
 });
 
+describe("resetPassword", () => {
+  test("the new password works and the old one stops working", async () => {
+    const { a } = await twoRecruiters();
+    expect(await store.resetPassword(a.id, "a-brand-new-password")).toBe(true);
+    expect((await store.authenticate("alice@example.com", "a-brand-new-password"))?.id).toBe(a.id);
+    expect(await store.authenticate("alice@example.com", "alice-password-1")).toBeUndefined();
+  });
+
+  test("returns false for an account that does not exist", async () => {
+    expect(await store.resetPassword("00000000-0000-0000-0000-000000000000", "a-brand-new-password")).toBe(false);
+  });
+
+  test("rejects a password that is too short and keeps the old one", async () => {
+    const { a } = await twoRecruiters();
+    await expect(store.resetPassword(a.id, "short")).rejects.toThrow(/password/);
+    expect((await store.authenticate("alice@example.com", "alice-password-1"))?.id).toBe(a.id);
+  });
+
+  test("signs the recruiter out everywhere, but nobody else", async () => {
+    const { a, b } = await twoRecruiters();
+    const aliceBrowser = store.createSession(a.id);
+    const aliceOtherDevice = store.createSession(a.id);
+    const bobBrowser = store.createSession(b.id);
+    await store.resetPassword(a.id, "a-brand-new-password");
+    expect(store.getSessionRecruiter(aliceBrowser)).toBeUndefined();
+    expect(store.getSessionRecruiter(aliceOtherDevice)).toBeUndefined();
+    expect(store.getSessionRecruiter(bobBrowser)?.id).toBe(b.id);
+  });
+
+  test("changes nothing but the password", async () => {
+    const { a, b } = await twoRecruiters();
+    const lead = store.insertLead(a.id, answers);
+    await store.resetPassword(a.id, "a-brand-new-password");
+    expect(store.getRecruiterBySlug("alice")).toMatchObject({ id: a.id, email: "alice@example.com", name: "Alice", role: "recruiter" });
+    expect(store.getLead(lead.id, a.id)?.answers.lastName).toBe("Alequin");
+    expect((await store.authenticate("bob@example.com", "bob-password-12"))?.id).toBe(b.id);
+  });
+});
+
 describe("unreadable leads", () => {
   const damage = (id: string, column: string, value: string) =>
     db.prepare(`UPDATE leads SET ${column} = ? WHERE id = ?`).run(value, id);

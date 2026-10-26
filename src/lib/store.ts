@@ -130,6 +130,26 @@ export function createStore(db: DatabaseSync, key: Buffer) {
     return recruiter;
   }
 
+  // Replaces the password and signs the recruiter out everywhere, so an old session cannot outlive the old password.
+  async function resetPassword(recruiterId: string, newPassword: string): Promise<boolean> {
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      throw new Error(`The password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+    }
+    const exists = db.prepare("SELECT 1 AS found FROM recruiters WHERE id = ?").get(recruiterId) !== undefined;
+    if (!exists) return false;
+    const passwordHash = await hashPassword(newPassword);
+    db.exec("BEGIN");
+    try {
+      db.prepare("UPDATE recruiters SET password_hash = ? WHERE id = ?").run(passwordHash, recruiterId);
+      db.prepare("DELETE FROM sessions WHERE recruiter_id = ?").run(recruiterId);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return true;
+  }
+
   function getRecruiterBySlug(slug: string): Recruiter | undefined {
     const row = db.prepare("SELECT * FROM recruiters WHERE slug = ?").get(slug) as Row | undefined;
     return row ? toRecruiter(row) : undefined;
@@ -267,6 +287,7 @@ export function createStore(db: DatabaseSync, key: Buffer) {
 
   return {
     createRecruiter,
+    resetPassword,
     getRecruiterBySlug,
     listRecruiterSummaries,
     authenticate,

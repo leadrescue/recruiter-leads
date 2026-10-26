@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   decrypt,
   encrypt,
+  generateTemporaryPassword,
   hashPassword,
   loadKey,
   newToken,
@@ -72,6 +73,24 @@ describe("passwords", () => {
 
   test("rejects a malformed stored hash instead of throwing", async () => {
     expect(await verifyPassword("x", "garbage")).toBe(false);
+  });
+});
+
+describe("generateTemporaryPassword", () => {
+  test("is 16 characters, easy to read out, and meets the minimum length", () => {
+    const password = generateTemporaryPassword();
+    expect(password).toHaveLength(16);
+    expect(password).toMatch(/^[A-HJ-NP-Za-km-np-z2-9]{16}$/);
+  });
+
+  test("never uses look-alike characters", () => {
+    const many = Array.from({ length: 200 }, generateTemporaryPassword).join("");
+    expect(many).not.toMatch(/[lI1O0o]/);
+  });
+
+  test("is different every time", () => {
+    const passwords = new Set(Array.from({ length: 100 }, generateTemporaryPassword));
+    expect(passwords.size).toBe(100);
   });
 });
 

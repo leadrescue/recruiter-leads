@@ -3,6 +3,7 @@ import {
   createDecipheriv,
   createHash,
   randomBytes,
+  randomInt,
   scrypt,
   timingSafeEqual,
 } from "node:crypto";
@@ -85,6 +86,17 @@ export async function verifyPassword(password: string, stored: string): Promise<
   } catch {
     return false;
   }
+}
+
+// No I, l, 1, O, o or 0, so a password read out or copied by hand cannot be mistaken character for character.
+const TEMP_PASSWORD_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+const TEMP_PASSWORD_LENGTH = 16;
+
+export function generateTemporaryPassword(): string {
+  return Array.from(
+    { length: TEMP_PASSWORD_LENGTH },
+    () => TEMP_PASSWORD_ALPHABET[randomInt(TEMP_PASSWORD_ALPHABET.length)],
+  ).join("");
 }
 
 export function newToken(): string {

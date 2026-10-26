@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { generateTemporaryPassword } from "@/lib/crypto";
 import { parseArgs } from "node:util";
 import { getStore } from "@/lib/db";
 import type { Role } from "@/lib/types";
@@ -25,7 +25,7 @@ if (values.role !== "recruiter" && values.role !== "admin") {
 }
 
 const suppliedPassword = process.env.NEW_USER_PASSWORD;
-const password = suppliedPassword ?? randomBytes(12).toString("base64url");
+const password = suppliedPassword ?? generateTemporaryPassword();
 
 async function main(name: string, email: string, slug: string, role: Role): Promise<void> {
   try {

@@ -2,9 +2,10 @@ import Link from "next/link";
 import { getStore } from "@/lib/db";
 import { requireAdmin } from "@/lib/session";
 import { CreateRecruiterForm } from "./create-recruiter-form";
+import { ResetPasswordForm } from "./reset-password-form";
 
 export default async function AdminPage() {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const recruiters = getStore().listRecruiterSummaries();
 
   return (
@@ -32,6 +33,7 @@ export default async function AdminPage() {
                 <th>Role</th>
                 <th>Application link</th>
                 <th>Leads</th>
+                <th>Password</th>
               </tr>
             </thead>
             <tbody>
@@ -44,6 +46,13 @@ export default async function AdminPage() {
                     <Link href={`/apply/${recruiter.slug}`}>/apply/{recruiter.slug}</Link>
                   </td>
                   <td>{recruiter.leadCount}</td>
+                  <td>
+                    {recruiter.id === admin.id ? (
+                      <span className="muted">This is you</span>
+                    ) : (
+                      <ResetPasswordForm recruiterId={recruiter.id} name={recruiter.name} />
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

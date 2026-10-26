@@ -29,6 +29,14 @@ Admins see an **Admin** button on their dashboard that opens `/admin`. There the
   temporary password is generated and shown **once** unless you set one.
 - Make someone an admin or a recruiter.
 - See every account with its application link and how many applications it has received.
+- **Reset a password.** The **Reset password** button gives that person a new temporary password (shown once) and signs
+  them out everywhere. It is the way back in when a password is lost. You cannot reset your own password here, so keep a
+  second admin account as a backup.
+
+**Reset is powerful:** whoever knows the new temporary password can sign in as that recruiter and read their
+applicants, so an admin who resets a password can effectively read that recruiter's leads. Only make trusted people
+admins, and tell the recruiter when you reset theirs. Each reset is written to the server log (who reset whom, never the
+password).
 
 Admins can see **counts only**, never other recruiters' applications. Non-admins get a 404 for `/admin`, and the create
 action checks the admin role itself.
@@ -142,6 +150,7 @@ or a Railway volume) or the database will not survive a restart.
 - The medical step shows the 988 Suicide & Crisis Lifeline next to the self-harm questions. Keep that.
 
 - Decide who owns the data, how long you keep it, and how an applicant can ask for deletion. Add a privacy notice and consent.
-- There is no password reset, no way to deactivate or delete an account, and no audit log yet.
+- Admins can reset a password, but there is no self-service "forgot password", no way to deactivate or delete an account,
+  and no audit log beyond the server log yet.
 - If you are not an official Army channel, rename "Application worksheet" in `src/app/apply/[slug]/page.tsx` so applicants are
   not misled about who is collecting their information.
