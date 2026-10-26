@@ -29,7 +29,7 @@ function printable(text: string): string {
   return out;
 }
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const lines: string[] = [];
   for (const paragraph of printable(text).split("\n")) {
     let line = "";
@@ -58,6 +58,10 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
   return lines;
 }
 
+type InkColor = ReturnType<typeof rgb>;
+type Stroke = { readonly text: string; readonly x: number; readonly font: PDFFont; readonly color: InkColor; readonly size: number };
+type Run = { readonly drop: number; readonly strokes: readonly Stroke[] };
+
 export async function renderLeadPdf(lead: LeadView, recruiterName: string): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
@@ -67,101 +71,128 @@ export async function renderLeadPdf(lead: LeadView, recruiterName: string): Prom
 
   let page: PDFPage = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
   let y = PAGE_HEIGHT - MARGIN;
+  const pageRoom = PAGE_HEIGHT - MARGIN * 2;
 
-  const ensureSpace = (needed: number) => {
-    if (y - needed < MARGIN) {
-      page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
-      y = PAGE_HEIGHT - MARGIN;
+  const newPage = () => {
+    page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    y = PAGE_HEIGHT - MARGIN;
+  };
+
+  // Draw a block on one page when it fits. A block taller than a page starts on a fresh page
+  // and then breaks between lines, so a heading stays with the start of its first answer.
+  const paint = (runs: readonly Run[]) => {
+    const height = runs.reduce((sum, run) => sum + run.drop, 0);
+    const atTop = y >= PAGE_HEIGHT - MARGIN - 0.5;
+    if (height > y - MARGIN + 0.5 && !atTop) newPage();
+    const split = height > pageRoom + 0.5;
+    for (const run of runs) {
+      const textual = run.strokes.length > 0 && run.drop >= LINE_HEIGHT;
+      if (split && textual && y - run.drop < MARGIN) newPage();
+      y -= run.drop;
+      for (const stroke of run.strokes) {
+        if (!stroke.text) continue;
+        page.drawText(stroke.text, { x: stroke.x, y, size: stroke.size, font: stroke.font, color: stroke.color });
+      }
     }
   };
 
-  const heading = (text: string, size: number) => {
-    ensureSpace(size + 14 + LINE_HEIGHT * 2);
-    y -= size;
-    page.drawText(printable(text), { x: MARGIN, y, size, font: bold, color: INK });
-    y -= 10;
-  };
+  const gap = (drop: number): Run => ({ drop, strokes: [] });
 
-  const subheading = (text: string) => {
-    ensureSpace(LINE_HEIGHT * 3);
-    y -= LINE_HEIGHT + 4;
-    page.drawText(printable(text), { x: MARGIN, y, size: BODY_SIZE, font: bold, color: MUTED });
-    y -= 2;
-  };
+  const line = (text: string, x: number, lineFont: PDFFont, color: InkColor, size = BODY_SIZE, drop = LINE_HEIGHT): Run => ({
+    drop,
+    strokes: text ? [{ text, x, font: lineFont, color, size }] : [],
+  });
 
-  const drawLines = (lines: readonly string[], x: number, lineFont: PDFFont, color = INK) => {
-    for (const line of lines) {
-      ensureSpace(LINE_HEIGHT);
-      y -= LINE_HEIGHT;
-      page.drawText(line, { x, y, size: BODY_SIZE, font: lineFont, color });
-    }
-  };
+  const heading = (text: string, size: number, gapBefore = 0): Run[] => [
+    ...(gapBefore ? [gap(gapBefore)] : []),
+    line(printable(text), MARGIN, bold, INK, size, size),
+    gap(10),
+  ];
 
-  const row = (label: string, value: string) => {
+  const subheading = (text: string): Run[] => [
+    line(printable(text), MARGIN, bold, MUTED, BODY_SIZE, LINE_HEIGHT + 4),
+    gap(2),
+  ];
+
+  const textLines = (lines: readonly string[], x: number, lineFont: PDFFont, color: InkColor): Run[] =>
+    lines.map((item) => line(item, x, lineFont, color));
+
+  const row = (label: string, value: string): Run[] => {
     const labelLines = wrap(label, bold, BODY_SIZE, LABEL_WIDTH - 10);
     const valueLines = wrap(value === "" ? "-" : value, font, BODY_SIZE, CONTENT_WIDTH - LABEL_WIDTH);
     const count = Math.max(labelLines.length, valueLines.length);
+    const runs: Run[] = [];
     for (let i = 0; i < count; i++) {
-      ensureSpace(LINE_HEIGHT);
-      y -= LINE_HEIGHT;
-      if (labelLines[i]) page.drawText(labelLines[i], { x: MARGIN, y, size: BODY_SIZE, font: bold, color: INK });
-      if (valueLines[i]) page.drawText(valueLines[i], { x: MARGIN + LABEL_WIDTH, y, size: BODY_SIZE, font, color: INK });
+      const strokes: Stroke[] = [];
+      if (labelLines[i]) strokes.push({ text: labelLines[i], x: MARGIN, font: bold, color: INK, size: BODY_SIZE });
+      if (valueLines[i]) strokes.push({ text: valueLines[i], x: MARGIN + LABEL_WIDTH, font, color: INK, size: BODY_SIZE });
+      runs.push({ drop: LINE_HEIGHT, strokes });
     }
-    y -= 3;
+    runs.push(gap(3));
+    return runs;
   };
 
   // Yes/No and agreement answers: the answer first, then the full question beside it.
-  const statement = (answer: string, label: string) => {
+  const statement = (answer: string, label: string): Run[] => {
     const lines = wrap(label, font, BODY_SIZE, CONTENT_WIDTH - ANSWER_WIDTH);
-    lines.forEach((line, i) => {
-      ensureSpace(LINE_HEIGHT);
-      y -= LINE_HEIGHT;
-      if (i === 0) {
-        page.drawText(answer.toUpperCase(), { x: MARGIN, y, size: BODY_SIZE, font: bold, color: answer === "Yes" ? FLAG : INK });
+    const runs: Run[] = lines.map((item, index) => {
+      const strokes: Stroke[] = [{ text: item, x: MARGIN + ANSWER_WIDTH, font, color: INK, size: BODY_SIZE }];
+      if (index === 0) {
+        strokes.unshift({
+          text: answer.toUpperCase(),
+          x: MARGIN,
+          font: bold,
+          color: answer === "Yes" ? FLAG : INK,
+          size: BODY_SIZE,
+        });
       }
-      page.drawText(line, { x: MARGIN + ANSWER_WIDTH, y, size: BODY_SIZE, font, color: INK });
+      return { drop: LINE_HEIGHT, strokes };
     });
-    y -= 3;
+    runs.push(gap(3));
+    return runs;
   };
 
   // Free-text answers whose question is too long for the label column.
-  const longRow = (label: string, value: string) => {
-    drawLines(wrap(label, bold, BODY_SIZE, CONTENT_WIDTH), MARGIN, bold);
-    drawLines(wrap(value, font, BODY_SIZE, CONTENT_WIDTH - 14), MARGIN + 14, font);
-    y -= 3;
-  };
+  const longRow = (label: string, value: string): Run[] => [
+    ...textLines(wrap(label, bold, BODY_SIZE, CONTENT_WIDTH), MARGIN, bold, INK),
+    ...textLines(wrap(value, font, BODY_SIZE, CONTENT_WIDTH - 14), MARGIN + 14, font, INK),
+    gap(3),
+  ];
 
-  const entry = (field: FieldDef, value: string) => {
+  const entry = (field: FieldDef, value: string): Run[] => {
     const shown = displayValue(field, value);
-    if (field.type === "yesno" || field.type === "ack") statement(shown, field.label);
-    else if (field.label.length > LONG_LABEL) longRow(field.label, shown);
-    else row(field.label, shown);
+    if (field.type === "yesno" || field.type === "ack") return statement(shown, field.label);
+    if (field.label.length > LONG_LABEL) return longRow(field.label, shown);
+    return row(field.label, shown);
   };
 
-  heading("Enlistment application", 20);
-  row("Reference", lead.id);
-  row("Recruiter", recruiterName);
-  row("Submitted", formatTimestamp(lead.createdAt));
-  row("Status", lead.status);
-  drawLines(["Questions the applicant did not answer or that did not apply are left out."], MARGIN, font, MUTED);
+  paint([
+    ...heading("Enlistment application", 20),
+    ...row("Reference", lead.id),
+    ...row("Recruiter", recruiterName),
+    ...row("Submitted", formatTimestamp(lead.createdAt)),
+    ...row("Status", lead.status),
+    ...textLines(["Questions the applicant did not answer or that did not apply are left out."], MARGIN, font, MUTED),
+  ]);
 
   for (const section of SECTIONS) {
     const answered = section.fields.filter((field) => (lead.answers[field.key] ?? "") !== "");
     if (answered.length === 0) continue;
-    y -= 10;
-    heading(section.title, 13);
     let lastGroup: string | undefined;
+    let pendingHeading = true;
     for (const field of answered) {
-      if (field.group && field.group !== lastGroup) subheading(field.group);
+      const runs: Run[] = [];
+      if (pendingHeading) runs.push(...heading(section.title, 13, 10));
+      if (field.group && field.group !== lastGroup) runs.push(...subheading(field.group));
+      runs.push(...entry(field, lead.answers[field.key]));
+      paint(runs);
+      pendingHeading = false;
       lastGroup = field.group;
-      entry(field, lead.answers[field.key]);
     }
   }
 
   if (lead.notes.trim() !== "") {
-    y -= 10;
-    heading("Recruiter notes", 13);
-    drawLines(wrap(lead.notes, font, BODY_SIZE, CONTENT_WIDTH), MARGIN, font);
+    paint([...heading("Recruiter notes", 13, 10), ...textLines(wrap(lead.notes, font, BODY_SIZE, CONTENT_WIDTH), MARGIN, font, INK)]);
   }
 
   const pages = doc.getPages();
