@@ -16,6 +16,7 @@ import {
   type LeadStatus,
   type Recruiter,
   type RecruiterSummary,
+  type RemoveRecruiterResult,
   type Role,
   type UnreadableLead,
 } from "@/lib/types";
@@ -148,6 +149,43 @@ export function createStore(db: DatabaseSync, key: Buffer) {
       throw error;
     }
     return true;
+  }
+
+  // Deleting a recruiter row would cascade and delete their leads, so leads are never removed here: they must be moved to
+  // another recruiter first, or the removal is refused. Everything happens in one transaction.
+  function removeRecruiter(
+    id: string,
+    { actingAdminId, reassignToId }: { readonly actingAdminId: string; readonly reassignToId?: string },
+  ): RemoveRecruiterResult {
+    const row = db.prepare("SELECT * FROM recruiters WHERE id = ?").get(id) as Row | undefined;
+    if (!row) return { ok: false, reason: "not-found" };
+    if (id === actingAdminId) return { ok: false, reason: "self" };
+    if (row.role === "admin") {
+      const admins = Number((db.prepare("SELECT COUNT(*) AS n FROM recruiters WHERE role = 'admin'").get() as Row).n);
+      if (admins <= 1) return { ok: false, reason: "last-admin" };
+    }
+
+    const leadCount = Number((db.prepare("SELECT COUNT(*) AS n FROM leads WHERE recruiter_id = ?").get(id) as Row).n);
+    if (leadCount > 0) {
+      if (!reassignToId) return { ok: false, reason: "has-leads", leadCount };
+      const target =
+        reassignToId === id ? undefined : db.prepare("SELECT 1 AS found FROM recruiters WHERE id = ?").get(reassignToId);
+      if (!target) return { ok: false, reason: "invalid-target" };
+    }
+
+    db.exec("BEGIN");
+    try {
+      if (leadCount > 0 && reassignToId) {
+        db.prepare("UPDATE leads SET recruiter_id = ? WHERE recruiter_id = ?").run(reassignToId, id);
+      }
+      db.prepare("DELETE FROM sessions WHERE recruiter_id = ?").run(id);
+      db.prepare("DELETE FROM recruiters WHERE id = ?").run(id);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return { ok: true, removed: toRecruiter(row), reassigned: leadCount };
   }
 
   function getRecruiterBySlug(slug: string): Recruiter | undefined {
@@ -288,6 +326,7 @@ export function createStore(db: DatabaseSync, key: Buffer) {
   return {
     createRecruiter,
     resetPassword,
+    removeRecruiter,
     getRecruiterBySlug,
     listRecruiterSummaries,
     authenticate,

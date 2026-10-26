@@ -158,6 +158,150 @@ describe("leads", () => {
   });
 });
 
+describe("removeRecruiter", () => {
+  async function withAdmin() {
+    const admin = await store.createRecruiter({
+      name: "Ada Admin",
+      email: "ada@example.com",
+      slug: "ada",
+      password: "ada-password-12",
+      role: "admin",
+    });
+    const { a, b } = await twoRecruiters();
+    return { admin, a, b };
+  }
+
+  test("removes a recruiter who has no leads", async () => {
+    const { admin, a } = await withAdmin();
+    const result = store.removeRecruiter(a.id, { actingAdminId: admin.id });
+    expect(result).toMatchObject({ ok: true, reassigned: 0 });
+    expect(store.getRecruiterBySlug("alice")).toBeUndefined();
+    expect(store.listRecruiterSummaries().map((r) => r.slug)).toEqual(["ada", "bob"]);
+  });
+
+  test("their application link stops working and the account can no longer sign in", async () => {
+    const { admin, a } = await withAdmin();
+    store.removeRecruiter(a.id, { actingAdminId: admin.id });
+    expect(store.getRecruiterBySlug("alice")).toBeUndefined();
+    expect(await store.authenticate("alice@example.com", "alice-password-1")).toBeUndefined();
+  });
+
+  test("signs the removed recruiter out everywhere, and nobody else", async () => {
+    const { admin, a, b } = await withAdmin();
+    const aliceBrowser = store.createSession(a.id);
+    const aliceOtherDevice = store.createSession(a.id);
+    const bobBrowser = store.createSession(b.id);
+    store.removeRecruiter(a.id, { actingAdminId: admin.id });
+    expect(store.getSessionRecruiter(aliceBrowser)).toBeUndefined();
+    expect(store.getSessionRecruiter(aliceOtherDevice)).toBeUndefined();
+    expect(store.getSessionRecruiter(bobBrowser)?.id).toBe(b.id);
+  });
+
+  test("refuses to remove a recruiter who has leads unless they are reassigned, and deletes nothing", async () => {
+    const { admin, a } = await withAdmin();
+    store.insertLead(a.id, answers);
+    store.insertLead(a.id, answers);
+    const result = store.removeRecruiter(a.id, { actingAdminId: admin.id });
+    expect(result).toEqual({ ok: false, reason: "has-leads", leadCount: 2 });
+    expect(store.getRecruiterBySlug("alice")).toBeDefined();
+    expect(store.listLeads(a.id)).toHaveLength(2);
+  });
+
+  test("reassigning moves every lead to the other recruiter, untouched", async () => {
+    const { admin, a, b } = await withAdmin();
+    const first = store.insertLead(a.id, { ...answers, firstName: "First" }, "2026-01-01T00:00:00.000Z");
+    store.insertLead(a.id, { ...answers, firstName: "Second" }, "2026-02-01T00:00:00.000Z");
+    store.updateLead(first.id, a.id, { status: "contacted", notes: "Called back" });
+    store.insertLead(b.id, { ...answers, firstName: "Bobs" });
+
+    const result = store.removeRecruiter(a.id, { actingAdminId: admin.id, reassignToId: b.id });
+    expect(result).toMatchObject({ ok: true, reassigned: 2 });
+    expect(store.getRecruiterBySlug("alice")).toBeUndefined();
+
+    const bobsLeads = store.listLeads(b.id);
+    expect(bobsLeads.map((l) => l.answers.firstName).sort()).toEqual(["Bobs", "First", "Second"]);
+    expect(store.getLead(first.id, b.id)).toMatchObject({ status: "contacted", notes: "Called back" });
+  });
+
+  test("leads that cannot be decrypted are moved too, not lost", async () => {
+    const { admin, a, b } = await withAdmin();
+    const bad = store.insertLead(a.id, answers);
+    db.prepare("UPDATE leads SET payload_enc = ? WHERE id = ?").run("v1:AAAA", bad.id);
+    store.removeRecruiter(a.id, { actingAdminId: admin.id, reassignToId: b.id });
+    expect(store.listLeadReport(b.id).unreadable.map((l) => l.id)).toEqual([bad.id]);
+  });
+
+  test("rejects a reassignment target that does not exist or is the same recruiter", async () => {
+    const { admin, a } = await withAdmin();
+    store.insertLead(a.id, answers);
+    expect(store.removeRecruiter(a.id, { actingAdminId: admin.id, reassignToId: a.id })).toMatchObject({
+      ok: false,
+      reason: "invalid-target",
+    });
+    expect(
+      store.removeRecruiter(a.id, { actingAdminId: admin.id, reassignToId: "00000000-0000-0000-0000-000000000000" }),
+    ).toMatchObject({ ok: false, reason: "invalid-target" });
+    expect(store.listLeads(a.id)).toHaveLength(1);
+    expect(store.getRecruiterBySlug("alice")).toBeDefined();
+  });
+
+  test("an admin cannot remove their own account", async () => {
+    const { admin } = await withAdmin();
+    expect(store.removeRecruiter(admin.id, { actingAdminId: admin.id })).toMatchObject({ ok: false, reason: "self" });
+    expect(store.getRecruiterBySlug("ada")).toBeDefined();
+  });
+
+  test("the last admin cannot be removed", async () => {
+    const { admin, a } = await withAdmin();
+    // Even if someone other than the admin asks (for example a stale session), the only admin stays.
+    expect(store.removeRecruiter(admin.id, { actingAdminId: a.id })).toMatchObject({ ok: false, reason: "last-admin" });
+    expect(store.getRecruiterBySlug("ada")).toBeDefined();
+  });
+
+  test("an admin can be removed while another admin remains", async () => {
+    const { admin } = await withAdmin();
+    const second = await store.createRecruiter({
+      name: "Bea Admin",
+      email: "bea@example.com",
+      slug: "bea",
+      password: "bea-password-12",
+      role: "admin",
+    });
+    expect(store.removeRecruiter(second.id, { actingAdminId: admin.id })).toMatchObject({ ok: true });
+    expect(store.getRecruiterBySlug("bea")).toBeUndefined();
+    expect(store.getRecruiterBySlug("ada")).toBeDefined();
+  });
+
+  test("an account that does not exist is reported as not found", async () => {
+    const { admin } = await withAdmin();
+    expect(store.removeRecruiter("00000000-0000-0000-0000-000000000000", { actingAdminId: admin.id })).toMatchObject({
+      ok: false,
+      reason: "not-found",
+    });
+  });
+
+  test("leaves other recruiters and their leads alone", async () => {
+    const { admin, a, b } = await withAdmin();
+    const bobLead = store.insertLead(b.id, answers);
+    store.removeRecruiter(a.id, { actingAdminId: admin.id });
+    expect(store.getLead(bobLead.id, b.id)?.answers.lastName).toBe("Alequin");
+    expect((await store.authenticate("bob@example.com", "bob-password-12"))?.id).toBe(b.id);
+  });
+
+  test("the email and link name can be used again afterwards", async () => {
+    const { admin, a } = await withAdmin();
+    store.removeRecruiter(a.id, { actingAdminId: admin.id });
+    const again = await store.createRecruiter({
+      name: "Alice Again",
+      email: "alice@example.com",
+      slug: "alice",
+      password: "alice-new-pass-1",
+      role: "recruiter",
+    });
+    expect(store.getRecruiterBySlug("alice")?.id).toBe(again.id);
+  });
+});
+
 describe("resetPassword", () => {
   test("the new password works and the old one stops working", async () => {
     const { a } = await twoRecruiters();

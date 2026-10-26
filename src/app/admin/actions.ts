@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { generateTemporaryPassword } from "@/lib/crypto";
 import { getStore } from "@/lib/db";
 import { requireAdmin } from "@/lib/session";
 import { slugify } from "@/lib/slug";
-import type { Role } from "@/lib/types";
+import type { RemoveRecruiterResult, Role } from "@/lib/types";
 
 export type CreateState = {
   readonly error?: string;
@@ -27,6 +28,8 @@ export type ResetState = {
     readonly temporaryPassword: string;
   };
 };
+
+export type RemoveState = { readonly error?: string };
 
 function text(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -88,4 +91,42 @@ export async function resetRecruiterPassword(recruiterId: string): Promise<Reset
   console.log(`Password reset for "${target.slug}" by admin "${admin.slug}"`);
   revalidatePath("/admin");
   return { reset: { name: target.name, email: target.email, temporaryPassword } };
+}
+
+function removalError(result: Extract<RemoveRecruiterResult, { ok: false }>, name: string): string {
+  switch (result.reason) {
+    case "self":
+      return "You cannot remove your own account.";
+    case "last-admin":
+      return "The last admin cannot be removed.";
+    case "not-found":
+      return "That account no longer exists.";
+    case "invalid-target":
+      return "Choose another recruiter to receive the applications.";
+    case "has-leads":
+      return `${name} has ${result.leadCount} ${result.leadCount === 1 ? "application" : "applications"}. Choose another recruiter to move them to (reassign), or cancel.`;
+  }
+}
+
+// Removes a recruiter. Their applications are never deleted: if they have any, another recruiter must be chosen to take
+// them, otherwise nothing happens. The admin check runs first, on the server.
+export async function removeRecruiter(recruiterId: string, _prev: RemoveState, formData: FormData): Promise<RemoveState> {
+  const admin = await requireAdmin();
+  const reassignToId = text(formData, "reassignTo") || undefined;
+  const store = getStore();
+  const accounts = store.listRecruiterSummaries();
+  const target = accounts.find((account) => account.id === recruiterId);
+  const newOwner = reassignToId ? accounts.find((account) => account.id === reassignToId) : undefined;
+
+  const result = store.removeRecruiter(recruiterId, { actingAdminId: admin.id, reassignToId });
+  if (!result.ok) return { error: removalError(result, target?.name ?? "This recruiter") };
+
+  console.log(
+    `Recruiter "${result.removed.slug}" removed by admin "${admin.slug}"` +
+      (result.reassigned > 0 ? `; ${result.reassigned} applications moved to "${newOwner?.slug ?? "unknown"}"` : ""),
+  );
+  revalidatePath("/admin");
+  const notice = new URLSearchParams({ removed: result.removed.name, moved: String(result.reassigned) });
+  if (result.reassigned > 0 && newOwner) notice.set("to", newOwner.name);
+  redirect(`/admin?${notice}`);
 }
