@@ -353,3 +353,10 @@ details.card[open] > summary {
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
+
+td.actions {
+  min-width: 15rem;
+  max-width: 24rem;
+  white-space: normal;
+  vertical-align: top;
+}

@@ -33,6 +33,11 @@ Admins see an **Admin** button on their dashboard that opens `/admin`. There the
   them out everywhere. It is the way back in when a password is lost. You cannot reset your own password here, so keep a
   second admin account as a backup.
 
+- **Remove a recruiter.** Asks you to confirm first. Their application link stops working and they are signed out
+  everywhere. If they have applications, nothing is deleted: you must pick another recruiter to move them to (the
+  recruiter's private notes move with each application), or cancel. You cannot remove your own account, and the last
+  admin can never be removed. The removed person's email and link name can be used again afterwards.
+
 **Reset is powerful:** whoever knows the new temporary password can sign in as that recruiter and read their
 applicants, so an admin who resets a password can effectively read that recruiter's leads. Only make trusted people
 admins, and tell the recruiter when you reset theirs. Each reset is written to the server log (who reset whom, never the
@@ -150,7 +155,7 @@ or a Railway volume) or the database will not survive a restart.
 - The medical step shows the 988 Suicide & Crisis Lifeline next to the self-harm questions. Keep that.
 
 - Decide who owns the data, how long you keep it, and how an applicant can ask for deletion. Add a privacy notice and consent.
-- Admins can reset a password, but there is no self-service "forgot password", no way to deactivate or delete an account,
-  and no audit log beyond the server log yet.
+- Admins can reset a password, but there is no self-service "forgot password", no way to deactivate an account
+  without removing it, and no audit log beyond the server log yet.
 - If you are not an official Army channel, rename "Application worksheet" in `src/app/apply/[slug]/page.tsx` so applicants are
   not misled about who is collecting their information.

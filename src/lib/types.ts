@@ -22,6 +22,11 @@ export type LeadReport = {
 
 export type Role = "admin" | "recruiter";
 
+export type RemoveRecruiterResult =
+  | { readonly ok: true; readonly removed: Recruiter; readonly reassigned: number }
+  | { readonly ok: false; readonly reason: "not-found" | "self" | "last-admin" | "invalid-target" }
+  | { readonly ok: false; readonly reason: "has-leads"; readonly leadCount: number };
+
 export type Recruiter = {
   readonly id: string;
   readonly name: string;
