@@ -1,26 +1,34 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, type RenderResult } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, type RenderResult } from "@testing-library/react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FIELDS, SECTIONS } from "@/lib/form-schema";
 import type { FieldDef } from "@/lib/form-types";
+
+const { navigateTo } = vi.hoisted(() => ({ navigateTo: vi.fn() }));
+vi.mock("@/lib/navigate", () => ({ navigateTo }));
+
 import { ApplicationForm } from "./application-form";
 
-const { submitApplication } = vi.hoisted(() => ({
-  submitApplication: vi.fn(async () => ({})),
-}));
+const fetchMock = vi.fn();
 
-vi.mock("./actions", () => ({
-  submitApplication,
-}));
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+const STORED = { kind: "stored", redirectTo: "/apply/ada/thanks?ref=abc123" };
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", fetchMock);
+  fetchMock.mockReset();
+  fetchMock.mockImplementation(async () => json(200, STORED));
+  navigateTo.mockReset();
+  window.scrollTo = () => {};
+});
 
 afterEach(() => {
   cleanup();
-  submitApplication.mockClear();
-});
-
-beforeEach(() => {
-  window.scrollTo = () => {};
+  vi.unstubAllGlobals();
 });
 
 // The form renders every question, so walking all of the steps re-renders that tree once per step.
@@ -91,7 +99,7 @@ function walk(view: RenderResult): string[] {
     const next = view.queryByRole("button", { name: "Next" });
     if (!next) break;
     fireEvent.click(next);
-    expect(submitApplication).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
     const submit = view.queryByRole("button", { name: "Submit application" });
     if (submit) {
       expect(submit).not.toBe(next);
@@ -102,6 +110,19 @@ function walk(view: RenderResult): string[] {
     }
   }
   return seen;
+}
+
+function atLastStep(overrides: Record<string, string> = {}): RenderResult {
+  const view = render(<ApplicationForm slug="ada" />);
+  fill(view.container, { maritalStatus: "Never Married", ...overrides });
+  walk(view);
+  return view;
+}
+
+async function submit(view: RenderResult) {
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Submit application" }));
+  });
 }
 
 describe("ApplicationForm steps", () => {
@@ -125,12 +146,12 @@ describe("ApplicationForm steps", () => {
     const form = view.container.querySelector("form");
     if (!form) throw new Error("missing form");
     fireEvent.submit(form);
-    expect(submitApplication).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
 
     const signature = view.container.querySelector('input[name="signatureName"]');
     if (!signature) throw new Error("missing signature");
     fireEvent.keyDown(signature, { key: "Enter" });
-    expect(submitApplication).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(visibleHeading(view.container)).toBe("Personal information");
     expect(progressLabel(view.container)).toBe(`Step 2 of ${SECTIONS.length}`);
 
@@ -139,12 +160,10 @@ describe("ApplicationForm steps", () => {
     expect(seen.at(-1)).toBe("Documents to bring");
     expect(progressLabel(view.container)).toBe(`Step ${SECTIONS.length} of ${SECTIONS.length}`);
     expect(view.container.querySelector(".progress")?.textContent).not.toContain("skipped");
-    expect(submitApplication).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
 
-    await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Submit application" }));
-    });
-    expect(submitApplication).toHaveBeenCalledTimes(1);
+    await submit(view);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   }, 30_000);
 
   test("a path that skips the spouse section keeps the same total and says so", () => {
@@ -155,6 +174,104 @@ describe("ApplicationForm steps", () => {
     expect(seen.at(-1)).toBe("Documents to bring");
     expect(progressLabel(view.container)).toBe(`Step ${SECTIONS.length} of ${SECTIONS.length}`);
     expect(view.container.querySelector(".progress")?.textContent).toContain("1 earlier section was skipped");
-    expect(submitApplication).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  }, 30_000);
+});
+
+describe("ApplicationForm sending", () => {
+  test("sends every answer, including the documents ticked, to a stable address that does not change between deployments", async () => {
+    const view = atLastStep();
+    await submit(view);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/apply/ada");
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
+    const { values } = JSON.parse(String(init.body)) as { values: Record<string, string> };
+    expect(values.signatureName).toBe("Test");
+    expect(values.documents.split(",").length).toBeGreaterThanOrEqual(2);
+    expect(values.documents).toContain("Driver's license");
+  }, 30_000);
+
+  test("a stored application goes to the thank-you page", async () => {
+    const view = atLastStep();
+    await submit(view);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith("/apply/ada/thanks?ref=abc123"));
+  }, 30_000);
+
+  test("will not follow a reply that points to another site", async () => {
+    fetchMock.mockImplementation(async () => json(200, { kind: "stored", redirectTo: "https://evil.example/steal" }));
+    const view = atLastStep();
+    await submit(view);
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/something went wrong/i));
+    expect(navigateTo).not.toHaveBeenCalled();
+  }, 30_000);
+
+  test("cannot be sent twice while it is sending", async () => {
+    let finish: (response: Response) => void = () => {};
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (finish = resolve)));
+    const view = atLastStep();
+    await submit(view);
+    const sending = view.getByRole("button", { name: "Sending..." }) as HTMLButtonElement;
+    expect(sending.disabled).toBe(true);
+    fireEvent.click(sending);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await act(async () => finish(json(200, STORED)));
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(1));
+  }, 30_000);
+});
+
+describe("ApplicationForm when sending fails", () => {
+  test("a network failure keeps the person's answers and place, and says what happened", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const view = atLastStep();
+    await submit(view);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/could not reach the server/i);
+    expect(alert.textContent).toMatch(/answers are still on this page/i);
+    expect(visibleHeading(view.container)).toBe("Documents to bring");
+    expect((view.container.querySelector('input[name="signatureName"]') as HTMLInputElement).value).toBe("Test");
+    const again = view.getByRole("button", { name: "Submit application" }) as HTMLButtonElement;
+    expect(again.disabled).toBe(false);
+    expect(navigateTo).not.toHaveBeenCalled();
+  }, 30_000);
+
+  test("the person can simply try again after a failure", async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const view = atLastStep();
+    await submit(view);
+    await screen.findByRole("alert");
+    await submit(view);
+    await waitFor(() => expect(navigateTo).toHaveBeenCalledWith("/apply/ada/thanks?ref=abc123"));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  }, 30_000);
+
+  test("an error page from a proxy instead of our reply does not crash the form", async () => {
+    fetchMock.mockImplementation(async () => new Response("<html>Bad gateway</html>", { status: 502 }));
+    const view = atLastStep();
+    await submit(view);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/something went wrong/i);
+    expect(visibleHeading(view.container)).toBe("Documents to bring");
+  }, 30_000);
+
+  test("messages from the server are shown, for example the rate limit", async () => {
+    fetchMock.mockImplementation(async () =>
+      json(429, { kind: "rate-limited", message: "Too many submissions from your network. Please try again later." }),
+    );
+    const view = atLastStep();
+    await submit(view);
+    expect((await screen.findByRole("alert")).textContent).toContain("Too many submissions from your network.");
+    expect(navigateTo).not.toHaveBeenCalled();
+  }, 30_000);
+
+  test("answers the server rejects send the person to the step that needs attention", async () => {
+    fetchMock.mockImplementation(async () => json(422, { kind: "invalid", errors: { lastName: "Required" } }));
+    const view = atLastStep();
+    await submit(view);
+    await waitFor(() => expect(visibleHeading(view.container)).toBe("Personal information"));
+    expect(view.container.textContent).toContain("1 answer needs attention");
+    expect((view.container.querySelector('input[name="signatureName"]') as HTMLInputElement).value).toBe("Test");
+    expect(navigateTo).not.toHaveBeenCalled();
   }, 30_000);
 });

@@ -119,23 +119,23 @@ export const spouse: SectionDef = {
   ],
 };
 
+// Everything is required for all three references except the email and the home phone.
 const reference = (i: number) => {
   const g = `Reference ${i}`;
   const p = `ref${i}_`;
-  const first = i === 1;
   return [
-    ref.date(`${p}known`, "Date you first knew them", { group: g, datePast: true }),
-    ref.text(`${p}last`, "Last name", { group: g, required: first }),
-    ref.text(`${p}first`, "First name", { group: g, required: first }),
-    ref.text(`${p}middle`, "Middle name", { group: g }),
-    ref.text(`${p}street`, "Street", { group: g }),
-    ref.text(`${p}city`, "City", { group: g }),
-    ref.select(`${p}state`, "State", US_STATES, { group: g }),
-    ref.text(`${p}zip`, "ZIP code", { group: g }),
-    ref.email(`${p}email`, "Email", { group: g }),
-    ref.text(`${p}relationship`, "Relationship", { group: g, required: first }),
-    ref.tel(`${p}home`, "Home phone", { group: g }),
-    ref.tel(`${p}cell`, "Cell phone", { group: g }),
+    ref.date(`${p}known`, "Date you first knew them", { group: g, required: true, datePast: true }),
+    ref.text(`${p}last`, "Last name", { group: g, required: true }),
+    ref.text(`${p}first`, "First name", { group: g, required: true }),
+    ref.text(`${p}middle`, "Middle name", { group: g, required: true, help: "Enter NMN if they have no middle name." }),
+    ref.text(`${p}street`, "Street", { group: g, required: true }),
+    ref.text(`${p}city`, "City", { group: g, required: true }),
+    ref.select(`${p}state`, "State", US_STATES, { group: g, required: true }),
+    ref.text(`${p}zip`, "ZIP code", { group: g, required: true }),
+    ref.email(`${p}email`, "Email (optional)", { group: g }),
+    ref.text(`${p}relationship`, "Relationship", { group: g, required: true }),
+    ref.tel(`${p}home`, "Home phone (optional)", { group: g }),
+    ref.tel(`${p}cell`, "Cell phone", { group: g, required: true }),
   ];
 };
 
