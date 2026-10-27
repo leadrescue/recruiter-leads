@@ -73,6 +73,11 @@ so editing the definition is enough.
   Service number and spouse or relatives' document numbers are left out on purpose; applicants bring those documents to
   their appointment. A test fails if anyone adds a question like that.
 - Applicants' answers stay in their browser until the final submit, so no half-finished drafts are stored.
+- **Repeated groups** (residences, jobs, prior service, foreign visits, schools, relatives, previous names, charges, other
+  names) show one entry at first, with "+ Add another ..." below it and a Remove button on every extra entry. Their
+  sizes live in `REPEAT_SETS` (`src/lib/form-content/repeats.ts`) and each entry is built with `slots(...)`, which tags
+  its fields. Entries that are not shown are not rendered, so they are never validated or sent. Never renumber an entry
+  or lower a `max`: the keys inside are stored with every submission, and a test pins them.
 - **References.** All three references are required, except each one's email and home phone. Use "NMN" for no middle name.
 - **The final submit is a plain endpoint (`POST /api/apply/<slug>`), not a server action.** A server action's identity
   changes with every deployment, so a form opened before a deploy would crash on submit and lose the answers. The

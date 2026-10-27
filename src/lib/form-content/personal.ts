@@ -1,6 +1,7 @@
 import type { SectionDef } from "@/lib/form-types";
 import { sectionBuilder } from "./builders";
-import { US_STATES, range } from "./shared";
+import { slots } from "./repeats";
+import { US_STATES } from "./shared";
 
 const b = sectionBuilder("personal");
 
@@ -116,6 +117,6 @@ export const personal: SectionDef = {
       group: "Languages",
     }),
 
-    ...range(2).flatMap(otherName),
+    ...slots("alias", otherName),
   ],
 };

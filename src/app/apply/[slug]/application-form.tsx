@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { REPEAT_SETS } from "@/lib/form-content/repeats";
 import { FIELDS, SECTIONS, collectFormValues, validateAnswers, visibleKeys } from "@/lib/form-schema";
-import type { FieldDef, SectionDef } from "@/lib/form-types";
+import type { FieldDef, SectionDef, SlotRef } from "@/lib/form-types";
 import { HONEYPOT_FIELD } from "@/lib/honeypot";
 import { navigateTo } from "@/lib/navigate";
 import { FieldInput } from "./field-input";
@@ -13,6 +14,7 @@ type SubmitState = { readonly errors?: Errors; readonly formError?: string };
 
 const NO_VALUES: Values = {};
 const NO_ERRORS: Errors = {};
+const NO_OPENED: ReadonlySet<string> = new Set();
 const NO_STATE: SubmitState = {};
 
 const MESSAGES = {
@@ -46,19 +48,62 @@ function readReply(reply: unknown): Reply {
   return { kind: "failed", message: MESSAGES.unexpected };
 }
 
-type Group = { readonly name: string | undefined; readonly fields: readonly FieldDef[] };
+type Group = {
+  readonly name: string | undefined;
+  readonly fields: readonly FieldDef[];
+  // Set when the group is one entry of a repeated group (residence 2, job 3, ...).
+  readonly slot?: SlotRef;
+  // True for the last entry of a repeated group, which is where the "Add another" button goes.
+  readonly endsRepeat: boolean;
+};
 
 function groupFields(fields: readonly FieldDef[]): Group[] {
-  const groups: { name: string | undefined; fields: FieldDef[] }[] = [];
+  const groups: { name: string | undefined; fields: FieldDef[]; slot?: SlotRef }[] = [];
   for (const field of fields) {
     const last = groups[groups.length - 1];
-    if (last && last.name === field.group) last.fields.push(field);
-    else groups.push({ name: field.group, fields: [field] });
+    if (last && last.name === field.group && last.slot?.index === field.slot?.index) last.fields.push(field);
+    else groups.push({ name: field.group, fields: [field], ...(field.slot ? { slot: field.slot } : {}) });
   }
-  return groups;
+  return groups.map((group, index) => ({
+    ...group,
+    endsRepeat: group.slot !== undefined && groups[index + 1]?.slot?.set !== group.slot.set,
+  }));
 }
 
 const GROUPS_BY_SECTION = new Map(SECTIONS.map((section) => [section.id, groupFields(section.fields)]));
+
+const slotId = (slot: SlotRef) => `${slot.set}:${slot.index}`;
+
+// The keys of the questions in each entry of a repeated group.
+const KEYS_BY_SLOT = new Map<string, string[]>();
+for (const field of FIELDS) {
+  if (!field.slot) continue;
+  KEYS_BY_SLOT.set(slotId(field.slot), [...(KEYS_BY_SLOT.get(slotId(field.slot)) ?? []), field.key]);
+}
+
+// Entries that are on the page: the ones that are always shown, the ones the person added, and any that already hold answers.
+function shownSlots(opened: ReadonlySet<string>, values: Values): ReadonlySet<string> {
+  const shown = new Set(opened);
+  for (const set of Object.values(REPEAT_SETS)) {
+    for (let index = 1; index <= set.min; index++) shown.add(slotId({ set: set.id, index }));
+  }
+  for (const [id, keys] of KEYS_BY_SLOT) {
+    if (keys.some((key) => (values[key] ?? "").trim() !== "")) shown.add(id);
+  }
+  return shown;
+}
+
+// The entry the "Add another" button would reveal: the first one that is not on the page yet.
+function nextSlot(setId: string, shown: ReadonlySet<string>): SlotRef | undefined {
+  const set = REPEAT_SETS[setId];
+  for (let index = 1; index <= set.max; index++) {
+    if (!shown.has(slotId({ set: setId, index }))) return { set: setId, index };
+  }
+  return undefined;
+}
+
+// Selectors to try, in order, for the control that should take focus after the page changes.
+type FocusRequest = readonly string[];
 
 function Intro({ lines }: { lines: readonly string[] }) {
   return (
@@ -76,29 +121,68 @@ function Intro({ lines }: { lines: readonly string[] }) {
   );
 }
 
+function AddEntry({ setId, shown, visible, onAdd }: { setId: string; shown: ReadonlySet<string>; visible: ReadonlySet<string>; onAdd: (setId: string) => void }) {
+  const next = nextSlot(setId, shown);
+  // Nothing to offer when every entry is already on the page, or when the next one has no questions to show yet.
+  if (!next || !(KEYS_BY_SLOT.get(slotId(next)) ?? []).some((key) => visible.has(key))) return null;
+  return (
+    <div className="add-entry">
+      <button type="button" id={`add-${setId}`} className="button secondary" onClick={() => onAdd(setId)}>
+        + Add another {REPEAT_SETS[setId].noun}
+      </button>
+    </div>
+  );
+}
+
 function SectionView({
   section,
   hidden,
   visible,
   errors,
+  shown,
+  onAdd,
+  onRemove,
 }: {
   section: SectionDef;
   hidden: boolean;
   visible: ReadonlySet<string>;
   errors: Errors;
+  shown: ReadonlySet<string>;
+  onAdd: (setId: string) => void;
+  onRemove: (slot: SlotRef) => void;
 }) {
   return (
     <section hidden={hidden} className="stack" aria-label={section.title}>
       <h2>{section.title}</h2>
       {section.intro ? <Intro lines={section.intro} /> : null}
-      {(GROUPS_BY_SECTION.get(section.id) ?? []).map((group, index) => (
-        <div key={`${group.name ?? "group"}-${index}`} className="card stack" hidden={!group.fields.some((f) => visible.has(f.key))}>
-          {group.name ? <h3>{group.name}</h3> : null}
-          {group.fields.map((field) => (
-            <FieldInput key={field.key} field={field} initial="" error={errors[field.key]} hidden={!visible.has(field.key)} />
-          ))}
-        </div>
-      ))}
+      {(GROUPS_BY_SECTION.get(section.id) ?? []).map((group, index) => {
+        const slot = group.slot;
+        // An entry that is not on the page is not rendered at all, so none of its questions are validated or submitted.
+        const present = !slot || shown.has(slotId(slot));
+        const removable = slot !== undefined && slot.index > REPEAT_SETS[slot.set].min;
+        return (
+          <Fragment key={`${group.name ?? "group"}-${index}`}>
+            {present ? (
+              <div className="card stack" hidden={!group.fields.some((f) => visible.has(f.key))}>
+                {group.name ? (
+                  <div className="entry-head">
+                    <h3>{group.name}</h3>
+                    {removable ? (
+                      <button type="button" className="button secondary" aria-label={`Remove ${group.name}`} onClick={() => onRemove(slot)}>
+                        Remove
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {group.fields.map((field) => (
+                  <FieldInput key={field.key} field={field} initial="" error={errors[field.key]} hidden={!visible.has(field.key)} />
+                ))}
+              </div>
+            ) : null}
+            {group.endsRepeat && slot ? <AddEntry setId={slot.set} shown={shown} visible={visible} onAdd={onAdd} /> : null}
+          </Fragment>
+        );
+      })}
     </section>
   );
 }
@@ -116,6 +200,8 @@ export function ApplicationForm({ slug }: { slug: string }) {
   const [errors, setErrors] = useState<Errors>(NO_ERRORS);
   const [sectionId, setSectionId] = useState(SECTIONS[0].id);
   const [seenState, setSeenState] = useState(state);
+  const [opened, setOpened] = useState(NO_OPENED);
+  const [focus, setFocus] = useState<FocusRequest>();
 
   // When the server finds problems, show them and jump to the first step that needs attention.
   if (state !== seenState) {
@@ -124,10 +210,14 @@ export function ApplicationForm({ slug }: { slug: string }) {
       setErrors(state.errors);
       const first = FIELDS.find((field) => state.errors?.[field.key]);
       if (first) setSectionId(first.section);
+      // An entry the server has a problem with has to be on the page, whether or not it was open.
+      const withProblems = FIELDS.flatMap((field) => (field.slot && state.errors?.[field.key] ? [slotId(field.slot)] : []));
+      if (withProblems.length > 0) setOpened(new Set([...opened, ...withProblems]));
     }
   }
 
   const visible = useMemo(() => visibleKeys(values), [values]);
+  const shown = useMemo(() => shownSlots(opened, values), [opened, values]);
   const steps = useMemo(() => SECTIONS.filter((s) => s.fields.some((f) => visible.has(f.key))), [visible]);
   const currentId = nearestStepId(steps, sectionId);
   const index = steps.findIndex((s) => s.id === currentId);
@@ -142,6 +232,38 @@ export function ApplicationForm({ slug }: { slug: string }) {
 
   const stepNumber = SECTIONS.findIndex((section) => section.id === current.id) + 1;
   const skipped = stepNumber - (index + 1);
+
+  useEffect(() => {
+    if (!focus) return;
+    for (const selector of focus) {
+      const target = document.querySelector<HTMLElement>(selector);
+      if (target) {
+        target.focus();
+        return;
+      }
+    }
+  }, [focus]);
+
+  const onAdd = (setId: string) => {
+    const next = nextSlot(setId, shown);
+    if (!next) return;
+    setOpened(new Set([...opened, slotId(next)]));
+    const first = (KEYS_BY_SLOT.get(slotId(next)) ?? []).find((key) => visible.has(key));
+    setFocus(first ? [`[name="${CSS.escape(first)}"]`] : []);
+  };
+
+  // Removing an entry throws its answers away, so nothing from it is validated or sent.
+  const onRemove = (slot: SlotRef) => {
+    const id = slotId(slot);
+    const keys = new Set(KEYS_BY_SLOT.get(id));
+    const without = (record: Readonly<Record<string, string>>) =>
+      Object.fromEntries(Object.entries(record).filter(([key]) => !keys.has(key)));
+    setValues(without(values));
+    setErrors(without(errors));
+    setOpened(new Set([...opened].filter((open) => open !== id)));
+    const firstOfSet = KEYS_BY_SLOT.get(slotId({ set: slot.set, index: 1 }))?.[0] ?? "";
+    setFocus([`#add-${slot.set}`, `[name="${CSS.escape(firstOfSet)}"]`]);
+  };
 
   const goTo = (id: string) => {
     setSectionId(id);
@@ -232,7 +354,16 @@ export function ApplicationForm({ slug }: { slug: string }) {
       </div>
 
       {SECTIONS.map((section) => (
-        <SectionView key={section.id} section={section} hidden={section.id !== current.id} visible={visible} errors={errors} />
+        <SectionView
+          key={section.id}
+          section={section}
+          hidden={section.id !== current.id}
+          visible={visible}
+          errors={errors}
+          shown={shown}
+          onAdd={onAdd}
+          onRemove={onRemove}
+        />
       ))}
 
       <div className="trap" aria-hidden="true" inert>
