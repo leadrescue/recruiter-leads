@@ -1,17 +1,50 @@
 "use client";
 
-import { useActionState, useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { FIELDS, SECTIONS, collectFormValues, validateAnswers, visibleKeys } from "@/lib/form-schema";
 import type { FieldDef, SectionDef } from "@/lib/form-types";
 import { HONEYPOT_FIELD } from "@/lib/honeypot";
-import { submitApplication, type ApplyState } from "./actions";
+import { navigateTo } from "@/lib/navigate";
 import { FieldInput } from "./field-input";
 
 type Errors = Readonly<Record<string, string>>;
 type Values = Readonly<Record<string, string>>;
+type SubmitState = { readonly errors?: Errors; readonly formError?: string };
 
 const NO_VALUES: Values = {};
 const NO_ERRORS: Errors = {};
+const NO_STATE: SubmitState = {};
+
+const MESSAGES = {
+  network:
+    "We could not reach the server, so your application was not sent. Your answers are still on this page. Check your connection and try again.",
+  unexpected: "Something went wrong sending your application. Your answers are still on this page. Please try again.",
+} as const;
+
+type Reply =
+  | { readonly kind: "stored"; readonly redirectTo: string }
+  | { readonly kind: "invalid"; readonly errors: Errors }
+  | { readonly kind: "failed"; readonly message: string };
+
+function onlyText(value: object): Errors {
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
+}
+
+// Makes sense of whatever came back, including a proxy's error page, without ever throwing.
+function readReply(reply: unknown): Reply {
+  if (typeof reply === "object" && reply !== null) {
+    const body = reply as Record<string, unknown>;
+    // Only ever follow a path on this site.
+    if (body.kind === "stored" && typeof body.redirectTo === "string" && body.redirectTo.startsWith("/apply/")) {
+      return { kind: "stored", redirectTo: body.redirectTo };
+    }
+    if (body.kind === "invalid" && typeof body.errors === "object" && body.errors !== null) {
+      return { kind: "invalid", errors: onlyText(body.errors) };
+    }
+    if (body.kind !== "stored" && typeof body.message === "string") return { kind: "failed", message: body.message };
+  }
+  return { kind: "failed", message: MESSAGES.unexpected };
+}
 
 type Group = { readonly name: string | undefined; readonly fields: readonly FieldDef[] };
 
@@ -47,13 +80,11 @@ function SectionView({
   section,
   hidden,
   visible,
-  initial,
   errors,
 }: {
   section: SectionDef;
   hidden: boolean;
   visible: ReadonlySet<string>;
-  initial: Values;
   errors: Errors;
 }) {
   return (
@@ -64,13 +95,7 @@ function SectionView({
         <div key={`${group.name ?? "group"}-${index}`} className="card stack" hidden={!group.fields.some((f) => visible.has(f.key))}>
           {group.name ? <h3>{group.name}</h3> : null}
           {group.fields.map((field) => (
-            <FieldInput
-              key={field.key}
-              field={field}
-              initial={initial[field.key] ?? ""}
-              error={errors[field.key]}
-              hidden={!visible.has(field.key)}
-            />
+            <FieldInput key={field.key} field={field} initial="" error={errors[field.key]} hidden={!visible.has(field.key)} />
           ))}
         </div>
       ))}
@@ -85,16 +110,16 @@ function nearestStepId(steps: readonly SectionDef[], wanted: string): string {
 }
 
 export function ApplicationForm({ slug }: { slug: string }) {
-  const [state, action, pending] = useActionState(submitApplication.bind(null, slug), {} as ApplyState);
+  const [state, setState] = useState<SubmitState>(NO_STATE);
+  const [pending, setPending] = useState(false);
   const [values, setValues] = useState<Values>(NO_VALUES);
   const [errors, setErrors] = useState<Errors>(NO_ERRORS);
   const [sectionId, setSectionId] = useState(SECTIONS[0].id);
   const [seenState, setSeenState] = useState(state);
 
-  // When the server answers, take its echo of the form and jump to the first step that needs attention.
+  // When the server finds problems, show them and jump to the first step that needs attention.
   if (state !== seenState) {
     setSeenState(state);
-    if (state.values) setValues(state.values);
     if (state.errors) {
       setErrors(state.errors);
       const first = FIELDS.find((field) => state.errors?.[field.key]);
@@ -102,7 +127,6 @@ export function ApplicationForm({ slug }: { slug: string }) {
     }
   }
 
-  const initial = state.values ?? NO_VALUES;
   const visible = useMemo(() => visibleKeys(values), [values]);
   const steps = useMemo(() => SECTIONS.filter((s) => s.fields.some((f) => visible.has(f.key))), [visible]);
   const currentId = nearestStepId(steps, sectionId);
@@ -154,8 +178,33 @@ export function ApplicationForm({ slug }: { slug: string }) {
     advance();
   };
 
+  // The answers go to a plain endpoint whose address never changes. A server action cannot be used here: its identity
+  // changes with every deployment, so a form opened before a deploy would crash on submit and the answers would be lost.
+  // If sending fails for any reason the page stays exactly as it is, answers and all, so the person can try again.
+  const send = async (form: HTMLFormElement) => {
+    setPending(true);
+    try {
+      const response = await fetch(`/api/apply/${encodeURIComponent(slug)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ values: collectFormValues(new FormData(form)) }),
+      });
+      const reply = readReply(await response.json().catch(() => undefined));
+      if (reply.kind === "stored") {
+        navigateTo(reply.redirectTo);
+        return;
+      }
+      setState(reply.kind === "invalid" ? { errors: reply.errors } : { formError: reply.message });
+    } catch {
+      setState({ formError: MESSAGES.network });
+    }
+    setPending(false);
+  };
+
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
-    if (!isLast) event.preventDefault();
+    event.preventDefault();
+    if (!isLast || pending) return;
+    void send(event.currentTarget);
   };
 
   const onNextClick = (event: MouseEvent<HTMLButtonElement>) => {
@@ -165,7 +214,7 @@ export function ApplicationForm({ slug }: { slug: string }) {
   };
 
   return (
-    <form action={action} onChange={onChange} onKeyDown={onKeyDown} onSubmit={onSubmit} noValidate className="stack">
+    <form onChange={onChange} onKeyDown={onKeyDown} onSubmit={onSubmit} noValidate className="stack">
       <div className="progress">
         <p>
           <strong>
@@ -183,14 +232,7 @@ export function ApplicationForm({ slug }: { slug: string }) {
       </div>
 
       {SECTIONS.map((section) => (
-        <SectionView
-          key={section.id}
-          section={section}
-          hidden={section.id !== current.id}
-          visible={visible}
-          initial={initial}
-          errors={errors}
-        />
+        <SectionView key={section.id} section={section} hidden={section.id !== current.id} visible={visible} errors={errors} />
       ))}
 
       <div className="trap" aria-hidden="true" inert>

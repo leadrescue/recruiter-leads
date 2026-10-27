@@ -73,6 +73,10 @@ so editing the definition is enough.
   Service number and spouse or relatives' document numbers are left out on purpose; applicants bring those documents to
   their appointment. A test fails if anyone adds a question like that.
 - Applicants' answers stay in their browser until the final submit, so no half-finished drafts are stored.
+- **References.** All three references are required, except each one's email and home phone. Use "NMN" for no middle name.
+- **The final submit is a plain endpoint (`POST /api/apply/<slug>`), not a server action.** A server action's identity
+  changes with every deployment, so a form opened before a deploy would crash on submit and lose the answers. The
+  endpoint's address never changes, and if sending fails for any reason the page keeps the answers and shows a message.
 
 ## Security notes
 

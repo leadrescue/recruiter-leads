@@ -220,6 +220,49 @@ describe("validateAnswers", () => {
   });
 });
 
+describe("references", () => {
+  const REQUIRED_PARTS = ["known", "last", "first", "middle", "street", "city", "state", "zip", "relationship", "cell"];
+  const OPTIONAL_PARTS = ["email", "home"];
+
+  for (const n of [1, 2, 3]) {
+    test(`reference ${n}: everything is required except the email and the home phone`, () => {
+      for (const part of REQUIRED_PARTS) expect(keyOf(`ref${n}_${part}`).required, `ref${n}_${part}`).toBe(true);
+      for (const part of OPTIONAL_PARTS) expect(keyOf(`ref${n}_${part}`).required, `ref${n}_${part}`).toBe(false);
+    });
+
+    test(`reference ${n}: leaving out any required part is reported`, () => {
+      for (const part of REQUIRED_PARTS) {
+        const answers = validAnswers();
+        delete answers[`ref${n}_${part}`];
+        const result = validateAnswers(answers);
+        expect(result.ok, `ref${n}_${part}`).toBe(false);
+        if (!result.ok) expect(result.errors[`ref${n}_${part}`], `ref${n}_${part}`).toBeDefined();
+      }
+    });
+
+    test(`reference ${n}: the email and home phone may be left blank`, () => {
+      const answers = validAnswers({ [`ref${n}_email`]: "", [`ref${n}_home`]: "" });
+      expect(validateAnswers(answers).ok).toBe(true);
+    });
+  }
+
+  test("a reference's email, when given, must still be a real email", () => {
+    expect(validateAnswers(validAnswers({ ref2_email: "not-an-email" })).ok).toBe(false);
+    expect(validateAnswers(validAnswers({ ref2_email: "friend@example.com" })).ok).toBe(true);
+  });
+
+  test("all three references are asked for even when the first is filled in", () => {
+    const answers = validAnswers();
+    for (const part of REQUIRED_PARTS) delete answers[`ref3_${part}`];
+    const result = validateAnswers(answers);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      const missing = Object.keys(result.errors).filter((key) => key.startsWith("ref3_"));
+      expect(missing.sort()).toEqual(REQUIRED_PARTS.map((part) => `ref3_${part}`).sort());
+    }
+  });
+});
+
 describe("visibleKeys", () => {
   test("follows the answers the same way validation does", () => {
     const male = visibleKeys({ gender: "Male" });
