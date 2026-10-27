@@ -98,6 +98,15 @@ describe("removeRecruiter action", () => {
     expect(mocks.store.listLeads(alice.id)).toHaveLength(2);
   });
 
+  test("a refusal carries the current number of applications, so the page can catch up", async () => {
+    mocks.store.insertLead(alice.id, answers);
+    mocks.store.insertLead(alice.id, answers);
+    expect((await removeRecruiter(alice.id, {}, form())).leadCount).toBe(2);
+
+    mocks.store.insertLead(alice.id, answers);
+    expect((await removeRecruiter(alice.id, {}, form({ reassignTo: alice.id }))).leadCount).toBe(3);
+  });
+
   test("reassigns the leads when another recruiter is chosen", async () => {
     mocks.store.insertLead(alice.id, answers);
     mocks.store.insertLead(alice.id, answers);

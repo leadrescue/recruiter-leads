@@ -29,7 +29,7 @@ export type ResetState = {
   };
 };
 
-export type RemoveState = { readonly error?: string };
+export type RemoveState = { readonly error?: string; readonly leadCount?: number };
 
 function text(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -119,7 +119,11 @@ export async function removeRecruiter(recruiterId: string, _prev: RemoveState, f
   const newOwner = reassignToId ? accounts.find((account) => account.id === reassignToId) : undefined;
 
   const result = store.removeRecruiter(recruiterId, { actingAdminId: admin.id, reassignToId });
-  if (!result.ok) return { error: removalError(result, target?.name ?? "This recruiter") };
+  if (!result.ok) {
+    // The page may have been open for a while, so every refusal says how many applications there are right now.
+    const leadCount = result.reason === "has-leads" ? result.leadCount : target?.leadCount;
+    return { error: removalError(result, target?.name ?? "This recruiter"), ...(leadCount === undefined ? {} : { leadCount }) };
+  }
 
   console.log(
     `Recruiter "${result.removed.slug}" removed by admin "${admin.slug}"` +

@@ -111,6 +111,32 @@ describe("RemoveRecruiterForm", () => {
     expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
   });
 
+  test("when leads arrived after the page loaded, the refusal switches to the reassign picker", async () => {
+    action.mockResolvedValueOnce({ error: "Alice Recruiter has 2 applications. Choose another recruiter.", leadCount: 2 });
+    show({ leadCount: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, remove Alice Recruiter" }));
+
+    const choose = (await screen.findByLabelText(/Move the applications to/i)) as HTMLSelectElement;
+    expect(screen.queryByRole("button", { name: "Yes, remove Alice Recruiter" })).toBeNull();
+    const confirm = screen.getByRole("button", { name: /Move 2 applications and remove Alice Recruiter/ }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+
+    fireEvent.change(choose, { target: { value: "bob-id" } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+    expect(action.mock.calls[1][2].get("reassignTo")).toBe("bob-id");
+  });
+
+  test("a later refusal keeps the picker on the latest count", async () => {
+    action.mockResolvedValueOnce({ error: "Choose another recruiter to receive the applications.", leadCount: 4 });
+    show({ leadCount: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.change(screen.getByLabelText(/Move the applications to/i), { target: { value: "bob-id" } });
+    fireEvent.click(screen.getByRole("button", { name: /Move 1 application and remove Alice Recruiter/ }));
+    expect(await screen.findByRole("button", { name: /Move 4 applications and remove Alice Recruiter/ })).toBeTruthy();
+  });
+
   test("shows what the server said when it refuses", async () => {
     action.mockResolvedValue({ error: "The last admin cannot be removed." });
     show();
