@@ -1,5 +1,6 @@
 import type { SectionDef } from "@/lib/form-types";
 import { sectionBuilder } from "./builders";
+import { slots } from "./repeats";
 import { range } from "./shared";
 
 const life = sectionBuilder("lifeScreen");
@@ -121,7 +122,7 @@ export const moralScreening: SectionDef = {
     "Report information regardless of whether the record in your case has been sealed, expunged, or otherwise stricken from the court record, or the charge was dismissed. You need not report convictions under the Federal Controlled Substances Act for which the court issued an expungement order under the authority of 21 U.S.C. 844 or 18 U.S.C. 3607. Be sure to include all incidents whether occurring in the U.S. or abroad.",
     "List all involvement with any agency if you have ever been arrested, charged, cited, held, or detained in any way by any law enforcement agency (to include juvenile authorities, police officers, sheriff, Department of Natural Resources, Fish and Game wardens, Military Police, etc.) regardless of the disposition (whether the case resulted in no charges filed, fine, probation, dismissal, or other disposition). This includes traffic tickets. Do not list charges more than once.",
   ],
-  fields: [...legal, ...alcohol, ...drugs, ...range(7).flatMap(chargeRow)],
+  fields: [...legal, ...alcohol, ...drugs, ...slots("charge", chargeRow)],
 };
 
 export const securityScreening: SectionDef = {

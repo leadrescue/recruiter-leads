@@ -1,6 +1,7 @@
 import type { Condition, SectionDef } from "@/lib/form-types";
 import { sectionBuilder } from "./builders";
-import { US_STATES, range } from "./shared";
+import { slots } from "./repeats";
+import { US_STATES } from "./shared";
 
 const fam = sectionBuilder("family");
 const sp = sectionBuilder("spouse");
@@ -52,13 +53,13 @@ export const family: SectionDef = {
     fam.date("motherMarriageDate", "Date of marriage / name change", { group: "Mother" }),
     ...person("mother", "Mother"),
     ...person("father", "Father"),
-    ...range(6).flatMap((i) => person(`relative${i}`, `Other relative ${i}`, true)),
+    ...slots("relative", (i) => person(`relative${i}`, `Other relative ${i}`, true)),
     fam.area(
       "famForeignDocs",
       "If any relative was born outside the U.S., list the type of document that supports their citizenship, residence or naturalization (for example U.S. passport, naturalization certificate, visa, Born Abroad certificate)",
       { group: "Relatives born outside the U.S.", help: "Describe the document type only. Do not enter document numbers." },
     ),
-    ...range(3).flatMap(previousName),
+    ...slots("prevName", previousName),
   ],
 };
 
@@ -148,7 +149,7 @@ export const references: SectionDef = {
   fields: [
     ref.yn("usPassport", "Do you possess a U.S. passport (current or expired)?", { group: "Citizenship" }),
     ref.yn("dualCitizenship", "Do you now or have you EVER held dual/multiple citizenships?", { group: "Citizenship" }),
-    ...range(3).flatMap(reference),
+    ...slots("reference", reference),
   ],
 };
 

@@ -1,6 +1,7 @@
 import type { SectionDef } from "@/lib/form-types";
 import { sectionBuilder } from "./builders";
-import { US_STATES, range } from "./shared";
+import { slots } from "./repeats";
+import { US_STATES } from "./shared";
 
 const fgn = sectionBuilder("foreign");
 const bg = sectionBuilder("background");
@@ -50,7 +51,7 @@ export const foreignHistory: SectionDef = {
     }),
     fgn.date("passportIssued", "Issue date", { group: "Passport", showIf: { key: "hasPassport", equals: "Y" } }),
     fgn.date("passportExpires", "Expiration date", { group: "Passport", showIf: { key: "hasPassport", equals: "Y" } }),
-    ...range(3).flatMap(visit),
+    ...slots("visit", visit),
   ],
 };
 
@@ -137,7 +138,7 @@ export const education: SectionDef = {
       "eduTestScores",
       "Do you authorize the Army to access your SAT/ACT scores from the civilian testing organizations to enhance your career opportunities?",
     ),
-    ...range(3).flatMap(school),
+    ...slots("school", school),
   ],
 };
 

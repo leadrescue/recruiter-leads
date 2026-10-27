@@ -1,6 +1,7 @@
 import type { Condition, SectionDef } from "@/lib/form-types";
 import { sectionBuilder } from "./builders";
-import { US_STATES, range } from "./shared";
+import { slots } from "./repeats";
+import { US_STATES } from "./shared";
 
 const res = sectionBuilder("residences");
 const emp = sectionBuilder("employment");
@@ -50,7 +51,7 @@ export const residences: SectionDef = {
   intro: [
     "List the places where you have lived, beginning with your present residence and working back 10 years.",
   ],
-  fields: range(4).flatMap(residence),
+  fields: slots("residence", residence),
 };
 
 const job = (i: number) => {
@@ -101,7 +102,7 @@ export const employment: SectionDef = {
       "Have any of the following happened to you in the last seven (7) years at employment activities that you have not previously listed? Fired from a job; quit a job after being told you would be fired; left a job by mutual agreement following charges or allegations of misconduct; left a job by mutual agreement following notice of unsatisfactory performance; received a written warning, been officially reprimanded, suspended, or disciplined for misconduct in the workplace, such as a violation of security policy.",
       { help: 'If "Yes", also list that job below.' },
     ),
-    ...range(4).flatMap(job),
+    ...slots("job", job),
     emp.text("unemp_last", "Last name", { group: "For periods of unemployment: list your father or mother" }),
     emp.text("unemp_first", "First name", { group: "For periods of unemployment: list your father or mother" }),
     emp.text("unemp_middle", "Middle name", { group: "For periods of unemployment: list your father or mother" }),
@@ -150,6 +151,6 @@ export const priorService: SectionDef = {
     svc.yn("svcServed", "Have you ever served in any branch of the military?", {
       help: "If yes, bring a copy of all discharge papers you have: DD214, promotion orders, discharge orders.",
     }),
-    ...range(2).flatMap(serviceStint),
+    ...slots("service", serviceStint),
   ],
 };
