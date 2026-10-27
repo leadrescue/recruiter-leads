@@ -8,7 +8,7 @@ type Candidate = { readonly id: string; readonly name: string };
 export function RemoveRecruiterForm({
   recruiterId,
   name,
-  leadCount,
+  leadCount: loadedLeadCount,
   others,
 }: {
   recruiterId: string;
@@ -19,6 +19,8 @@ export function RemoveRecruiterForm({
   const [state, action, pending] = useActionState(removeRecruiter.bind(null, recruiterId), {} as RemoveState);
   const [open, setOpen] = useState(false);
   const [target, setTarget] = useState("");
+  // The count from page load can be out of date. Whenever the server refuses, it reports the current count, which wins.
+  const leadCount = state.leadCount ?? loadedLeadCount;
   const noun = leadCount === 1 ? "application" : "applications";
 
   if (!open) {
